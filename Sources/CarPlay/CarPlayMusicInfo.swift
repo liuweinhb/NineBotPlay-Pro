@@ -22,14 +22,15 @@ enum CarPlayMusicMode: String {
 enum CarPlayMusicStatus {
     case connecting(CarPlayMusicMode)
     case requested(artwork: Bool)
-    case receivedUpdate
+    case receivedUpdate(artwork: Bool)
     case requestFailed
 
     var message: String {
         switch self {
         case .connecting(let mode): return "正在连接（\(mode.rawValue)）"
         case .requested(let artwork): return artwork ? "已发送曲目信息和封面订阅" : "已发送曲目信息订阅"
-        case .receivedUpdate: return "已收到曲目信息更新"
+        case .receivedUpdate(let artwork):
+            return artwork ? "已收到曲目信息，已请求封面" : "已收到曲目信息，本次未请求封面"
         case .requestFailed: return "发送曲目信息订阅失败"
         }
     }

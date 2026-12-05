@@ -25,6 +25,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     @Published private(set) var snapshot = MusicSnapshot()
     @Published private(set) var lyricsStatus = ""
     @Published private(set) var lyricsImportError = ""
+    @Published private(set) var carPlayCoverStatus = ""
     @Published private(set) var authorization: MPMediaLibraryAuthorizationStatus = .notDetermined
     @Published var carPlayTitleIsLyric: Bool {
         didSet {
@@ -38,6 +39,12 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
             refresh()
         }
     }
+    @Published var usesOnlineArtwork: Bool {
+        didSet {
+            defaults.set(usesOnlineArtwork, forKey: "music.onlineArtwork")
+            if source == .carPlay { refreshCarPlay() }
+        }
+    }
 
     private let defaults: UserDefaults
     private var timer: Timer?
@@ -48,6 +55,11 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     private var lyricTask: Task<Void, Never>?
     private var lyricQuery: OnlineLyrics.Track?
     private var onlineLyrics: LyricTimeline?
+    private var artworkTask: Task<Void, Never>?
+    private var artworkQuery: OnlineArtwork.Track?
+    private var onlineArtwork: UIImage?
+    private var artworkLookupFailed = false
+    private var manualArtwork: (track: OnlineArtwork.Track, image: UIImage)?
 
     private struct AppleTrack {
         let key: String
@@ -59,6 +71,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         usesOnlineLyrics = defaults.bool(forKey: "music.onlineLyrics")
+        usesOnlineArtwork = defaults.bool(forKey: "music.onlineArtwork")
         carPlayTitleIsLyric = defaults.object(forKey: "music.carPlayTitleIsLyric") as? Bool ?? true
         let key = "music.captureSource"
         let saved = defaults.string(forKey: key)
@@ -71,7 +84,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         }
     }
 
-    deinit { timer?.invalidate(); lyricTask?.cancel() }
+    deinit { timer?.invalidate(); lyricTask?.cancel(); artworkTask?.cancel() }
 
     func observeWhileSelected(_ selected: Bool) {
         self.selected = selected
@@ -82,6 +95,20 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     func receiveCarPlayMusic(_ state: CarPlayMusicInfo?) {
         carPlayTrack = state
         if source == .carPlay { refresh() }
+    }
+
+    var carPlayCoverTrack: OnlineArtwork.Track? {
+        guard source == .carPlay, let info = carPlayTrack else { return nil }
+        let title = carPlayTitleIsLyric ? info.artist : info.title
+        guard !title.isEmpty else { return nil }
+        return .init(title: title, artist: carPlayTitleIsLyric ? "" : info.artist,
+                     album: info.album, seconds: seconds(info.duration))
+    }
+
+    func setCarPlayCover(_ data: Data?, for track: OnlineArtwork.Track) {
+        guard track == carPlayCoverTrack, let data, let cover = MusicLibrary.thumbnail(data) else { return }
+        manualArtwork = (track, cover)
+        refreshCarPlay()
     }
 
     private func updateAuthorizationIfNeeded() {
@@ -119,6 +146,8 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
             timer = nil
         }
         if source == .carPlay { refreshCarPlay(); return }
+        setArtworkQuery(nil)
+        manualArtwork = nil
         guard observing else { setLyricQuery(nil); return }
 
         guard authorization == .authorized else { publish(MusicSnapshot()); return }
@@ -172,6 +201,9 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     private func refreshCarPlay() {
         setLyricQuery(nil)
         guard let info = carPlayTrack, !info.title.isEmpty || !info.artist.isEmpty else {
+            setArtworkQuery(nil)
+            manualArtwork = nil
+            if !carPlayCoverStatus.isEmpty { carPlayCoverStatus = "" }
             publish(MusicSnapshot())
             if !lyricsStatus.isEmpty { lyricsStatus = "" }
             return
@@ -180,7 +212,20 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         let artist = carPlayTitleIsLyric ? "" : info.artist
         let displayedTitle = title.isEmpty ? "CarPlay 音乐" : title
         let line = carPlayTitleIsLyric && info.title != title ? info.title : ""
-        let snapshot = MusicSnapshot(title: displayedTitle, artist: artist, cover: info.artwork,
+        let coverTrack = carPlayCoverTrack
+        if manualArtwork?.track != coverTrack { manualArtwork = nil }
+        setArtworkQuery(usesOnlineArtwork && info.artwork == nil && manualArtwork == nil ? coverTrack : nil)
+        let cover = info.artwork ?? manualArtwork?.image ?? onlineArtwork
+        let coverStatus: String
+        if info.artwork != nil { coverStatus = "封面来自 CarPlay" }
+        else if manualArtwork != nil { coverStatus = "封面来自相册" }
+        else if onlineArtwork != nil { coverStatus = "封面来自 Cover Art Archive" }
+        else if artworkTask != nil { coverStatus = "正在联网查找封面" }
+        else if artworkLookupFailed { coverStatus = "封面查询未完成" }
+        else if artworkQuery != nil { coverStatus = "未找到可确认匹配的封面" }
+        else { coverStatus = "等待 CarPlay 提供封面" }
+        if carPlayCoverStatus != coverStatus { carPlayCoverStatus = coverStatus }
+        let snapshot = MusicSnapshot(title: displayedTitle, artist: artist, cover: cover,
                                      origin: info.album.isEmpty ? info.app : info.album,
                                      externalID: "carPlay-" + displayedTitle,
                                      current: line, second: seconds(info.position(at: ProcessInfo.processInfo.systemUptime)),
@@ -188,6 +233,32 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         publish(snapshot)
         let status = line.isEmpty ? "已接收 CarPlay 曲目信息" : "正在接收滚动歌词"
         if lyricsStatus != status { lyricsStatus = status }
+    }
+
+    private func setArtworkQuery(_ query: OnlineArtwork.Track?) {
+        guard artworkQuery != query else { return }
+        artworkTask?.cancel()
+        artworkTask = nil
+        artworkQuery = query
+        onlineArtwork = nil
+        artworkLookupFailed = false
+        guard let query else { return }
+        artworkTask = Task { [weak self] in
+            do {
+                // Media updates arrive in batches. Wait for stable track metadata before searching.
+                try await Task.sleep(for: .milliseconds(1_200))
+                let data = try await OnlineArtwork.fetch(query)
+                guard let self, !Task.isCancelled, self.artworkQuery == query else { return }
+                self.onlineArtwork = data.flatMap { MusicLibrary.thumbnail($0) }
+                self.artworkTask = nil
+                self.refreshCarPlay()
+            } catch {
+                guard let self, !Task.isCancelled, self.artworkQuery == query else { return }
+                self.artworkLookupFailed = true
+                self.artworkTask = nil
+                self.refreshCarPlay()
+            }
+        }
     }
 
     private func publish(_ next: MusicSnapshot) {

@@ -154,7 +154,7 @@ struct MusicSnapshot {
         } catch { status = "无法保存封面" }
     }
 
-    private static func thumbnail(_ data: Data) -> UIImage? {
+    static func thumbnail(_ data: Data) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,

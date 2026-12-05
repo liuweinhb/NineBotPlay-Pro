@@ -186,7 +186,7 @@ final class SameDeviceProbe {
             if (try? music.apply(message, at: now)) != nil {
                 if !reportedMusicUpdate {
                     reportedMusicUpdate = true
-                    onMusicStatus?(.receivedUpdate)
+                    onMusicStatus?(.receivedUpdate(artwork: artworkSession != nil))
                 }
                 if let earlyArtwork, now - earlyArtwork.receivedAt < 5, music.artworkID == earlyArtwork.id {
                     music.artwork = earlyArtwork.image

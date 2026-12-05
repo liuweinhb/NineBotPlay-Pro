@@ -20,6 +20,7 @@ struct CarPlayCastView: View {
     @State private var showingDeletePreset = false
     @State private var presetError: String?
     @State private var vehiclePhoto: PhotosPickerItem?
+    @State private var coverPhoto: PhotosPickerItem?
     @State private var vehiclePhotoError = ""
     @State private var password = ""
     @State private var importStatus = "尚未导入"
@@ -151,6 +152,13 @@ struct CarPlayCastView: View {
                 vehiclePhotoError = "无法读取这张图片"
             }
             self.vehiclePhoto = nil
+        }
+        .task(id: coverPhoto) {
+            guard let item = coverPhoto, let track = phoneMusic.carPlayCoverTrack else { return }
+            let data = try? await item.loadTransferable(type: Data.self)
+            guard !Task.isCancelled else { return }
+            phoneMusic.setCarPlayCover(data, for: track)
+            coverPhoto = nil
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             do {
@@ -343,6 +351,28 @@ struct CarPlayCastView: View {
             if wantsCarPlayLyrics, !session.carPlayMusicDiagnostics.isEmpty {
                 ShareLink(item: session.carPlayMusicDiagnostics) {
                     Label("分享歌词诊断", systemImage: "square.and.arrow.up")
+                }
+            }
+            if wantsCarPlayLyrics {
+                Toggle("联网补封面", isOn: $phoneMusic.usesOnlineArtwork)
+                if phoneMusic.usesOnlineArtwork {
+                    Text("用曲名、歌手和专辑查询 MusicBrainz，封面来自 Cover Art Archive。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !phoneMusic.carPlayCoverStatus.isEmpty {
+                    LabeledContent {
+                        if let image = phoneMusic.snapshot.cover {
+                            Image(uiImage: image).resizable().scaledToFill()
+                                .frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 5))
+                        }
+                    } label: {
+                        Text(phoneMusic.carPlayCoverStatus).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                if phoneMusic.carPlayCoverTrack != nil && phoneMusic.snapshot.cover == nil {
+                    PhotosPicker(selection: $coverPhoto, matching: .images) {
+                        Label("从相册补当前曲目封面", systemImage: "photo")
+                    }
                 }
             }
         }

@@ -61,6 +61,13 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     private var localCarPlayConfig: ReceiverConfiguration?
     private var localStartup: Date?
     private var lastWiFiCheck = Date.distantPast
+    private var wifiMismatchSince: Date?
+    private var isBackgrounded = false
+    private var foregroundRecoveryUntil = Date.distantPast
+    private var carPlayBackgroundTask: UIBackgroundTaskIdentifier = .invalid
+    private var carPlayBackgroundDeadline: Task<Void, Never>?
+    private var pendingCarPlayResume: (config: ReceiverConfiguration, music: CarPlayMusicMode, source: ProjectionSource)?
+    private var carPlayResumeTask: Task<Void, Never>?
     private var carPlayTimer: Timer?
     private var latestCarPlayImage: CGImage?
     private var cachedCarPlayFrame: UIImage?
@@ -116,7 +123,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     }
 
     private func startLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data?,
-                                   vehicleIconLabel: String, music: CarPlayMusicMode) {
+                                   vehicleIconLabel: String, music: CarPlayMusicMode,
+                                   projectionSource: ProjectionSource = .carPlay) {
         stopCarPlay()
         guard let address = ReceiverConfiguration.wifiIPv4Address() else {
             carPlayStatus = "请先将 iPhone 连到 Wi-Fi，再启动本机 CarPlay"
@@ -131,14 +139,15 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             let local = LocalCarPlayReceiver(frames: phoneFrames)
             let probe = SameDeviceProbe()
             probe.musicMode = music
-            source = .carPlay
             localCarPlay = local
             localCarPlayProbe = probe
             localCarPlayConfig = config
             localStartup = Date()
             lastWiFiCheck = .distantPast
+            wifiMismatchSince = nil
             isLocalCarPlayRunning = true
             carPlayMusicMode = music
+            source = projectionSource
             if music.receivesMusic { carPlayMusicStatus = .connecting(music) }
             carPlayStatus = "正在通过 Wi-Fi 启动本机 CarPlay"
             probe.onMusic = { [weak self, weak probe] update in
@@ -181,12 +190,21 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     }
 
     private func finishLocalCarPlay(message: String) {
+        if let config = localCarPlayConfig,
+           (isBackgrounded || (localStartup == nil && Date() < foregroundRecoveryUntil)) {
+            let resume = (config, carPlayMusicMode, source)
+            stopCarPlay(message: "CarPlay 连接已中断，返回应用后将尝试恢复")
+            pendingCarPlayResume = resume
+            if !isBackgrounded { resumeCarPlayInForeground() }
+            return
+        }
         if carPlayMusicEnabled {
             carPlayMusicFailures.append("\(carPlayMusicMode.rawValue)会话 · \(message)")
         }
         if let fallback = carPlayMusicMode.fallback, localStartup != nil, let config = localCarPlayConfig {
             startLocalCarPlay(ssid: config.ssid, password: config.password, channel: config.wifiChannel,
-                              vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: fallback)
+                              vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel,
+                              music: fallback, projectionSource: source)
         } else {
             stopCarPlay(message: message)
         }
@@ -218,12 +236,17 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         if let carPlayTimer { RunLoop.main.add(carPlayTimer, forMode: .common) }
     }
     func stopCarPlay(message: String = "未连接") {
+        carPlayResumeTask?.cancel()
+        carPlayResumeTask = nil
+        pendingCarPlayResume = nil
+        endCarPlayBackgroundTask()
         localCarPlay?.stop()
         localCarPlay = nil
         localCarPlayProbe?.stop()
         localCarPlayProbe = nil
         localCarPlayConfig = nil
         localStartup = nil
+        wifiMismatchSince = nil
         isLocalCarPlayRunning = false
         if carPlayMusicEnabled { carPlayMusicMode = .videoOnly }
         if carPlayMusicStatus != nil { carPlayMusicStatus = nil }
@@ -242,11 +265,15 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         let now = Date()
         let image: CGImage?
         if let localCarPlay, let config = localCarPlayConfig {
-            if now.timeIntervalSince(lastWiFiCheck) >= 2 {
+            if !isBackgrounded && now.timeIntervalSince(lastWiFiCheck) >= 2 {
                 lastWiFiCheck = now
-                guard ReceiverConfiguration.wifiIPv4Address() == config.address else {
+                if ReceiverConfiguration.wifiIPv4Address() == config.address {
+                    wifiMismatchSince = nil
+                } else if let wifiMismatchSince, now.timeIntervalSince(wifiMismatchSince) >= 4 {
                     stopCarPlay(message: "Wi-Fi 已断开或变更，请重新连接")
                     return
+                } else if wifiMismatchSince == nil {
+                    wifiMismatchSince = now
                 }
             }
             image = localCarPlay.lastFrame()
@@ -257,8 +284,15 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             } else if let localStartup, now.timeIntervalSince(localStartup) > 55 {
                 finishLocalCarPlay(message: "CarPlay 启动超时，请检查 Wi-Fi、配件认证和系统授权")
                 return
-            } else if latestCarPlayImage != nil {
-                carPlayStatus = "正在等待 CarPlay 恢复画面"
+            } else if localStartup == nil {
+                let remaining = foregroundRecoveryUntil.timeIntervalSince(now)
+                if !isBackgrounded && remaining > 0 && remaining <= 5 {
+                    finishLocalCarPlay(message: "返回前台后未恢复 CarPlay 画面")
+                    return
+                }
+                if carPlayStatus != "正在等待 CarPlay 恢复画面" {
+                    carPlayStatus = "正在等待 CarPlay 恢复画面"
+                }
             }
         } else if let carPlayFeed {
             let (frame, message) = carPlayFeed.current(now: now)
@@ -283,7 +317,66 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         refreshCarPlay()
     }
     func setBackground(_ value: Bool) {
-        if !value, isRunning { tick() }
+        guard isBackgrounded != value else { return }
+        isBackgrounded = value
+        if value {
+            carPlayResumeTask?.cancel()
+            carPlayResumeTask = nil
+            if isLocalCarPlayRunning { beginCarPlayBackgroundTask() }
+            return
+        }
+        endCarPlayBackgroundTask()
+        foregroundRecoveryUntil = Date().addingTimeInterval(8)
+        wifiMismatchSince = nil
+        lastWiFiCheck = .distantPast
+        if pendingCarPlayResume != nil {
+            resumeCarPlayInForeground()
+        } else {
+            refreshCarPlay()
+        }
+        if isRunning { tick() }
+    }
+
+    private func beginCarPlayBackgroundTask() {
+        guard carPlayBackgroundTask == .invalid else { return }
+        carPlayBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "CarPlay app transition") { [weak self] in
+            self?.endCarPlayBackgroundTask()
+        }
+        guard carPlayBackgroundTask != .invalid else { return }
+        carPlayBackgroundDeadline = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.endCarPlayBackgroundTask()
+        }
+    }
+
+    private func endCarPlayBackgroundTask() {
+        carPlayBackgroundDeadline?.cancel()
+        carPlayBackgroundDeadline = nil
+        guard carPlayBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(carPlayBackgroundTask)
+        carPlayBackgroundTask = .invalid
+    }
+
+    private func resumeCarPlayInForeground() {
+        guard carPlayResumeTask == nil, let pending = pendingCarPlayResume else { return }
+        foregroundRecoveryUntil = .distantPast
+        carPlayStatus = "正在恢复本机 CarPlay"
+        carPlayResumeTask = Task { [weak self] in
+            for _ in 0..<5 {
+                guard let self, !Task.isCancelled, !self.isBackgrounded else { return }
+                if ReceiverConfiguration.wifiIPv4Address() == pending.config.address {
+                    self.startLocalCarPlay(ssid: pending.config.ssid, password: pending.config.password,
+                                           channel: pending.config.wifiChannel, vehicleIcon: pending.config.vehicleIcon,
+                                           vehicleIconLabel: pending.config.vehicleIconLabel, music: pending.music,
+                                           projectionSource: pending.source)
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.stopCarPlay(message: "未能恢复原 Wi-Fi，请检查网络后重连 CarPlay")
+        }
     }
     private func outputFrame(now: Date) -> CGImage? {
         if source == .photo {
