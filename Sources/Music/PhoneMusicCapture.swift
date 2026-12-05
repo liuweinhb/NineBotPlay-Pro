@@ -17,13 +17,14 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
             manualLyrics = nil
             appleTrack = nil
             snapshot = MusicSnapshot()
+            updateAuthorizationIfNeeded()
             refresh()
         }
     }
     @Published private(set) var snapshot = MusicSnapshot()
     @Published private(set) var lyricsStatus = ""
     @Published private(set) var lyricsImportError = ""
-    @Published private(set) var authorization = MPMediaLibrary.authorizationStatus()
+    @Published private(set) var authorization: MPMediaLibraryAuthorizationStatus = .notDetermined
     @Published var usesOnlineLyrics = UserDefaults.standard.bool(forKey: "music.onlineLyrics") {
         didSet {
             UserDefaults.standard.set(usesOnlineLyrics, forKey: "music.onlineLyrics")
@@ -55,8 +56,12 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
 
     func observeWhileSelected(_ selected: Bool) {
         self.selected = selected
-        authorization = MPMediaLibrary.authorizationStatus()
+        updateAuthorizationIfNeeded()
         refresh()
+    }
+
+    private func updateAuthorizationIfNeeded() {
+        if selected && source == .appleMusic { authorization = MPMediaLibrary.authorizationStatus() }
     }
 
     func requestAppleMusicAccess() async {
