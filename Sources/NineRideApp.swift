@@ -66,7 +66,7 @@ struct HomeView: View {
                             Button(telemetry.recording ? "暂停记录" : "开始 / 继续记录") {
                                 if telemetry.recording { telemetry.pauseRide() }
                                 else { demo = false; telemetry.startRide() }
-                            }.buttonStyle(.borderedProminent)
+                            }.buttonStyle(.borderedProminent).foregroundStyle(.black)
                             Spacer(); Button("清零", role: .destructive) { showReset = true }
                         }
                         Text("仅前台累计；定位无效的路段不会估算里程。进入后台自动暂停。").font(.caption).foregroundStyle(.secondary)
@@ -124,7 +124,7 @@ struct HomeView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.15)))
                 .frame(maxWidth: .infinity).accessibilityIdentifier("dialPreview")
             Button { showEditor = true } label: {
-                Label("自定义显示内容", systemImage: "slider.horizontal.3").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 5)
+                Label("自定义显示内容", systemImage: "slider.horizontal.3").font(.subheadline.bold()).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 5)
             }.buttonStyle(.borderedProminent).accessibilityIdentifier("editContents")
             Toggle("演示模式", isOn: $demo).font(.subheadline)
             if demo { Slider(value: $demoSpeed, in: 0...80, step: 1).accessibilityLabel("演示速度") }
