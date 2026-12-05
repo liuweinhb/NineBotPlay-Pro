@@ -26,7 +26,11 @@
 		<string>location</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于接收你选定的 CarWithin 局域网画面并转发到车辆仪表。</string>
+	<string>用于在 Wi-Fi 上建立本机 CarPlay 会话，或接收你选定的局域网画面。</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_airplay._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

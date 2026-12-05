@@ -1,5 +1,7 @@
 import SwiftUI
 
+let interfaceTint = Color(red: 0.16, green: 0.38, blue: 0.80)
+
 @main struct NineRideApp: App {
     var body: some Scene { WindowGroup { HomeView().preferredColorScheme(.dark) } }
 }
@@ -24,7 +26,7 @@ struct HomeView: View {
     }
     var body: some View {
         navigationTabs
-        .tint(settings.configuration.accent.color)
+        .tint(interfaceTint)
         .onAppear {
             session.configuration = settings.configuration
             session.reservedTop = reservedTop
@@ -160,12 +162,12 @@ struct HomeView: View {
                         Button(telemetry.recording ? "暂停记录" : "开始 / 继续记录") {
                             if telemetry.recording { telemetry.pauseRide() }
                             else { demo = false; telemetry.startRide() }
-                        }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        }.buttonStyle(.borderedProminent)
                         Spacer(); Button("清零", role: .destructive) { showReset = true }
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.4.6").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.5.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))
@@ -207,10 +209,19 @@ struct HomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.15)))
                     .frame(maxWidth: .infinity).accessibilityIdentifier("dialPreview")
                 Button { showEditor = true } label: {
-                    Label("自定义显示内容", systemImage: "slider.horizontal.3").font(.subheadline.bold()).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 5)
+                    Label("自定义显示内容", systemImage: "slider.horizontal.3").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 5)
                 }.buttonStyle(.borderedProminent).accessibilityIdentifier("editContents")
                 Toggle("演示模式", isOn: $demo).font(.subheadline)
-                if demo { Slider(value: $demoSpeed, in: 0...80, step: 1).accessibilityLabel("演示速度") }
+                if demo {
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text("演示速度")
+                            Spacer()
+                            Text("\(Int(demoSpeed)) km/h").monospacedDigit()
+                        }.font(.caption).foregroundStyle(.secondary)
+                        Slider(value: $demoSpeed, in: 0...80, step: 1).accessibilityLabel("演示速度")
+                    }
+                }
                 else { Text(telemetry.status).font(.caption).foregroundStyle(.secondary) }
             } else if session.source == .photo {
                 if let photo = session.photoFrame {
@@ -308,7 +319,7 @@ struct DialEditor: View {
                 }
             }.navigationTitle("自定义显示").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("完成") { dismiss() }.accessibilityIdentifier("finishEditing") }
-                .tint(settings.configuration.accent.color)
+                .tint(interfaceTint)
                 .confirmationDialog("恢复当前主题默认配置？", isPresented: $confirmReset, titleVisibility: .visible) {
                     Button("恢复默认", role: .destructive) { settings.reset() }
                 }

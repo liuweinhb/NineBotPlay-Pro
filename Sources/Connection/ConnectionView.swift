@@ -4,10 +4,10 @@ struct ConnectionView: View {
     @ObservedObject var connection: NinebotVehicleConnection
     @ObservedObject var session: ProjectionSession
     @State private var pairingConfirm = false
-    @State private var projectionConfirm = false
     @State private var forgetID: UUID?
     var body: some View {
         List {
+            projectionControls
             Section {
                 Label(connection.status, systemImage: "antenna.radiowaves.left.and.right")
                 if connection.readyForButtonPress { Text("现在短按车辆 P 键").font(.title3.bold()).foregroundStyle(.mint) }
@@ -37,16 +37,6 @@ struct ConnectionView: View {
                 }
                 Text("打开车辆电源，靠近车辆。官方 App 若占用连接，请先断开。只在提示车机已就绪后按 P 键。").font(.footnote).foregroundStyle(.secondary)
             }
-            Section("2.4 英寸投屏 · 实验功能") {
-                Text(session.status)
-                LabeledContent("画面来源", value: session.source.rawValue)
-                if session.isRunning { Button("停止投屏", role: .destructive) { session.stop() } }
-                else { Button("连接并测试投屏") { projectionConfirm = true }.disabled(connection.garage.selected == nil || !connection.canScan || (session.source == .photo && session.photoFrame == nil) || (session.source == .carPlay && session.carPlayPreview == nil)) }
-                Text("MZ MIX / 1.5.6 已有出画反馈。仪表确认心跳后开始发送画面。").font(.footnote).foregroundStyle(.secondary)
-                LabeledContent("已发送帧", value: "\(session.frames)")
-                LabeledContent("编码耗时", value: "\(session.encodeMilliseconds) ms")
-                LabeledContent("视频字节", value: "\(connection.videoBytesSent)")
-            }
             Section("诊断") {
                 ShareLink(item: session.diagnostics) { Label("导出连接诊断", systemImage: "square.and.arrow.up") }
                 if connection.canClearStaleKey { Button("清除未完成配对记录", role: .destructive) { connection.clearStaleKey() } }
@@ -56,12 +46,55 @@ struct ConnectionView: View {
             .confirmationDialog("建立本机配对", isPresented: $pairingConfirm, titleVisibility: .visible) {
                 Button("请求配对") { connection.beginPairing() }
             } message: { Text("会向当前车辆申请本机蓝牙密钥，并由你在车辆上按 P 键确认。") }
-            .confirmationDialog("停车状态下测试", isPresented: $projectionConfirm, titleVisibility: .visible) {
-                Button("开始实验性投屏") { session.start() }
-            } message: { Text("将打开仪表的投屏通道并发送当前来源的画面。") }
             .alert("删除本机配对记录？", isPresented: Binding(get: { forgetID != nil }, set: { if !$0 { forgetID = nil } })) {
                 Button("取消", role: .cancel) { forgetID = nil }
                 Button("删除", role: .destructive) { if let id = forgetID { connection.forgetVehicle(id) }; forgetID = nil }
             } message: { Text("删除后需要重新按 P 键配对。") }
     }
+    private var projectionControls: some View {
+        Section {
+            if let selected = connection.garage.selected {
+                Label(selected.name, systemImage: "checkmark.circle")
+                    .font(.headline)
+            }
+            LabeledContent("画面来源", value: session.source.rawValue)
+            if session.isRunning {
+                Button(role: .destructive) { session.stop() } label: {
+                    Label("停止投屏", systemImage: "stop.fill")
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                }.buttonStyle(.borderedProminent).accessibilityIdentifier("stopProjection")
+            } else {
+                Button { session.start() } label: {
+                    Label("一键开始投屏", systemImage: "play.rectangle.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .disabled(!session.canStartProjection)
+                .accessibilityIdentifier("startProjection")
+                if connection.garage.selected == nil {
+                    Text("先扫描并按 P 键配对车辆。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if !session.hasProjectionPicture {
+                    HStack {
+                        Text(session.source == .photo ? "请先在首页选择照片。" : "请先在 CarPlay 页启动画面。")
+                        Spacer()
+                        Button("改用主题") { session.source = .dashboard }.buttonStyle(.borderless)
+                    }.font(.footnote)
+                }
+            }
+            Text(session.status).font(.footnote).foregroundStyle(.secondary)
+            if session.isRunning {
+                DisclosureGroup("传输详情") {
+                    LabeledContent("已发送帧", value: "\(session.frames)")
+                    LabeledContent("编码耗时", value: "\(session.encodeMilliseconds) ms")
+                    LabeledContent("视频字节", value: "\(connection.videoBytesSent)")
+                }
+            }
+        } header: {
+            Text("2.4 英寸投屏")
+        }
+    }
+
 }

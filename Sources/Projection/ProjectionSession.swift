@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import AVFoundation
 
 enum ProjectionSource: String, CaseIterable, Identifiable {
     case dashboard = "主题"
@@ -32,7 +33,13 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     var reservedTop = SmallDisplay.defaultReservedTop {
         didSet { if oldValue != reservedTop { resetPicture() } }
     }
+    @Published private(set) var isLocalCarPlayRunning = false
     private var carPlayFeed: CarWithinFeed?
+    private var localCarPlay: LocalCarPlayReceiver?
+    private var localCarPlayProbe: SameDeviceProbe?
+    private var localCarPlayConfig: ReceiverConfiguration?
+    private var localStartup: Date?
+    private var lastWiFiCheck = Date.distantPast
     private var carPlayTimer: Timer?
     private var latestCarPlayImage: CGImage?
     private var cachedCarPlayFrame: UIImage?
@@ -56,6 +63,85 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     private var pendingHeartbeats: [UInt32] = []
     private var frameIndex: UInt32 = 0
 
+    var hasProjectionPicture: Bool {
+        switch source {
+        case .dashboard: return true
+        case .photo: return photoFrame != nil
+        case .carPlay: return cachedCarPlayFrame != nil
+        }
+    }
+
+    var canStartProjection: Bool {
+        !isRunning && connection.canScan && connection.garage.selected != nil && hasProjectionPicture
+    }
+
+    func beginLocalCarPlay(ssid: String, password: String, channel: UInt8) {
+        stopCarPlay()
+        guard let address = ReceiverConfiguration.wifiIPv4Address() else {
+            carPlayStatus = "请先将 iPhone 连到 Wi-Fi，再启动本机 CarPlay"
+            return
+        }
+        do {
+            let identity = try CarPlayIdentityVault.load()
+            let config = try ReceiverConfiguration(address: address, ssid: ssid, password: password,
+                                                   channel: channel, reservedTop: reservedTop)
+            let keys = try AirPlayCredentials()
+            let local = LocalCarPlayReceiver()
+            let probe = SameDeviceProbe()
+            source = .carPlay
+            localCarPlay = local
+            localCarPlayProbe = probe
+            localCarPlayConfig = config
+            localStartup = Date()
+            lastWiFiCheck = .distantPast
+            isLocalCarPlayRunning = true
+            carPlayStatus = "正在通过 Wi-Fi 启动本机 CarPlay"
+            local.onReady = { [weak self, weak local, weak probe] port in
+                guard let self, let local, let probe, self.localCarPlay === local else { return }
+                var active = config
+                active.port = port
+                probe.start(configuration: active, identity: identity)
+            }
+            local.onControl = { [weak self, weak probe] in
+                guard let self, let probe, self.localCarPlayProbe === probe else { return }
+                probe.didConnectControl()
+            }
+            local.onFailure = { [weak self, weak local] message in
+                guard let self, let local, self.localCarPlay === local else { return }
+                self.stopCarPlay(message: message)
+            }
+            probe.onStage = { [weak self, weak probe] message in
+                guard let self, let probe, self.localCarPlayProbe === probe else { return }
+                self.carPlayStatus = message
+            }
+            probe.onFinished = { [weak self, weak probe] message in
+                guard let self, let probe, self.localCarPlayProbe === probe else { return }
+                self.stopCarPlay(message: message)
+            }
+            local.start(config: config, identity: identity, keys: keys)
+            startCarPlayUpdates()
+        } catch let error as CarPlayIdentityVault.VaultError {
+            carPlayStatus = error.localizedDescription
+        } catch {
+            carPlayStatus = "请检查 Wi-Fi 名称、密码、信道及本机钥匙串权限"
+        }
+    }
+
+    func carPlayTouchPoint(_ point: CGPoint, clamp: Bool = false) -> CGPoint? {
+        guard let frame = latestCarPlayImage else { return nil }
+        let area = CGRect(x: 0, y: reservedTop, width: SmallDisplay.width, height: SmallDisplay.height - reservedTop)
+        let rect = AVMakeRect(aspectRatio: CGSize(width: frame.width, height: frame.height), insideRect: area)
+        guard clamp || rect.contains(point) else { return nil }
+        return CGPoint(x: (point.x - rect.minX) / rect.width, y: (point.y - rect.minY) / rect.height)
+    }
+
+    func sendCarPlayTouch(x: Double, y: Double, down: Bool) {
+        guard let config = localCarPlayConfig else { return }
+        let width = UInt16((min(1, max(0, x)) * Double(config.width - 1)).rounded())
+        let height = UInt16((min(1, max(0, y)) * Double(config.height - 1)).rounded())
+        localCarPlay?.touch(x: width, y: height, down: down)
+    }
+
     func beginCarPlay(_ address: String) {
         stopCarPlay()
         guard let endpoint = CarWithinFeed.endpoint(address) else {
@@ -66,12 +152,22 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         carPlayFeed = feed
         carPlayStatus = "等待 CarWithin 画面"
         feed.start(endpoint)
-        carPlayTimer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+        startCarPlayUpdates()
+    }
+    private func startCarPlayUpdates() {
+        carPlayTimer = Timer(timeInterval: 0.10, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshCarPlay() }
         }
         if let carPlayTimer { RunLoop.main.add(carPlayTimer, forMode: .common) }
     }
-    func stopCarPlay() {
+    func stopCarPlay(message: String = "未连接") {
+        localCarPlay?.stop()
+        localCarPlay = nil
+        localCarPlayProbe?.stop()
+        localCarPlayProbe = nil
+        localCarPlayConfig = nil
+        localStartup = nil
+        isLocalCarPlayRunning = false
         carPlayFeed?.stop()
         carPlayFeed = nil
         carPlayTimer?.invalidate()
@@ -79,12 +175,34 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         latestCarPlayImage = nil
         cachedCarPlayFrame = nil
         carPlayPreview = nil
-        carPlayStatus = "未连接"
+        carPlayStatus = message
     }
     private func refreshCarPlay() {
-        guard let feed = carPlayFeed else { return }
-        let (image, message) = feed.current(now: Date())
-        if carPlayStatus != message { carPlayStatus = message }
+        let now = Date()
+        let image: CGImage?
+        if let localCarPlay, let config = localCarPlayConfig {
+            if now.timeIntervalSince(lastWiFiCheck) >= 2 {
+                lastWiFiCheck = now
+                guard ReceiverConfiguration.wifiIPv4Address() == config.address else {
+                    stopCarPlay(message: "Wi-Fi 已断开或变更，请重新连接")
+                    return
+                }
+            }
+            image = localCarPlay.lastFrame()
+            if image != nil {
+                localStartup = nil
+                if carPlayStatus != "本机 CarPlay 已出画" { carPlayStatus = "本机 CarPlay 已出画" }
+            } else if let localStartup, now.timeIntervalSince(localStartup) > 55 {
+                stopCarPlay(message: "CarPlay 启动超时，请检查 Wi-Fi、配件认证和系统授权")
+                return
+            } else if latestCarPlayImage != nil {
+                carPlayStatus = "正在等待 CarPlay 恢复画面"
+            }
+        } else if let carPlayFeed {
+            let (frame, message) = carPlayFeed.current(now: now)
+            image = frame
+            if carPlayStatus != message { carPlayStatus = message }
+        } else { return }
         guard let image else {
             latestCarPlayImage = nil; cachedCarPlayFrame = nil
             if carPlayPreview != nil { carPlayPreview = nil }
@@ -136,7 +254,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     }
 
     func start() {
-        guard !isRunning, connection.garage.selected != nil else { return }
+        guard canStartProjection else { return }
         encoder = NRMPEGEncoder(fps: 10, bitRate: 128_000)
         guard encoder != nil else { status = "MPEG-2 编码器初始化失败"; return }
         epoch = UUID(); started = Date(); channelStarted = nil
@@ -156,7 +274,6 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         epoch = UUID(); timer?.invalidate(); timer = nil
         isRunning = false; receiverResponded = false; encoding = false
         encoder = nil; cachedDashboard = nil; connection.clearVideo(); connection.stopProjection(); status = reason
-        if source == .carPlay { stopCarPlay() }
     }
     private func receive(_ data: Data) {
         guard isRunning, let feedback = SmallScreenPacketizer.feedback(data) else { return }
@@ -242,7 +359,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         }
     }
     var diagnostics: String {
-        "NineBotPlay Pro 0.4.6 / iOS \(UIDevice.current.systemVersion)\n" +
+        "NineBotPlay Pro 0.5.0 / iOS \(UIDevice.current.systemVersion)\n" +
         "MZ MIX 2024 / dashboard 1.5.6 (user supplied)\n" +
         "session=\(status)\nBLE=\(connection.phase.rawValue)\n" +
         "MTU=\(connection.videoMTU) bytes=\(connection.videoBytesSent) frames=\(frames) skipped=\(dropped)\n" +

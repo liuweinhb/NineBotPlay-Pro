@@ -49,6 +49,25 @@
     return image;
 }
 
+- (CGImageRef)decodeAccessUnit:(NSData *)unit {
+    if (unit.length < 1 || unit.length > 4 * 1024 * 1024) return NULL;
+    AVPacket *packet = av_packet_alloc();
+    if (!packet) return NULL;
+    CGImageRef latest = NULL;
+    if (av_new_packet(packet, (int)unit.length) == 0) {
+        memcpy(packet->data, unit.bytes, unit.length);
+        if (avcodec_send_packet(_decoder, packet) >= 0) {
+            while (avcodec_receive_frame(_decoder, _frame) == 0) {
+                if (latest) CGImageRelease(latest);
+                latest = [self previewImage];
+                av_frame_unref(_frame);
+            }
+        }
+    }
+    av_packet_free(&packet);
+    return latest;
+}
+
 - (CGImageRef)decodeChunk:(NSData *)chunk {
     if (!_parser || chunk.length == 0 || chunk.length > 4 * 1024 * 1024) return NULL;
     uint8_t *input = av_mallocz(chunk.length + AV_INPUT_BUFFER_PADDING_SIZE);

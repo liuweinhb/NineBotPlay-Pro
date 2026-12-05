@@ -1,2 +1,4 @@
 #import "Encoder/NRMPEGEncoder.h"
 #import "Encoder/NRCarPlayDecoder.h"
+#import "CarPlay/CarWithin/DirectAccessoryTransport.h"
+#import "CarPlay/CarWithin/TDSCarKitCrypto.h"

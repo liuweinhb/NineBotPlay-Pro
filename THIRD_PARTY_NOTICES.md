@@ -5,3 +5,12 @@ Connection sources in Sources/Connection are adapted from xmz28/CarWithin (local
 FFmpeg n7.1.1 is built from official upstream source, with no GPL/nonfree components enabled. LGPL-2.1-or-later. Original licenses, source archive and a relink kit with the app object files are included with build artifacts. Source: https://github.com/FFmpeg/FFmpeg/tree/n7.1.1
 
 NinebotPlay is used for protocol research (not copied into the application). The official IPA is analyzed locally only; no official executable or account material is bundled or uploaded.
+
+The same-device CarPlay receiver adapts the video/control components from
+CarWithin revision 92eadd457e6d6dcda167b6a5200d40d538e0b758 (AGPL-3.0 and
+the preserved GPL-3.0-or-later notices for its PlayPort adaptations).
+Receiver capability, screen stream, iAP2, pairing, MFiSAP, and media socket
+attributions are included in Licenses/CarWithin-THIRD_PARTY_NOTICES.txt.
+BigInt sources are included under the MIT license in Licenses/BigInt-LICENSE.md.
+Accessory certificates and keys are supplied by the user on-device and are not
+included in source or build artifacts.
