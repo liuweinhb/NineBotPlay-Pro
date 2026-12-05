@@ -25,7 +25,19 @@ jobs:
         run: bash scripts/build-ffmpeg.sh
       - name: Build device IPA
         run: bash scripts/build-ipa.sh
+      - name: Upload device IPA and corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: NineBotPlay-Pro-0.6.1-ipa
+          path: |
+            dist/*.ipa
+            dist/*.sha256
+            dist/*.zip
+            dist/*.tar.gz
+            dist/FFmpeg-LICENSE.txt
+          if-no-files-found: error
       - name: Test cold launch, pairing protocol and encoder
+        timeout-minutes: 20
         env:
           CAPTURE_DOCK_VIDEO: ${{ inputs.capture_dock_video }}
         run: bash scripts/test-simulator.sh
@@ -34,13 +46,9 @@ jobs:
         with:
           name: NineBotPlay-Pro-0.6.1-build
           path: |
-            dist/*.ipa
-            dist/*.sha256
             dist/*.png
             dist/*.mp4
             dist/themes/*.png
-            dist/*.zip
-            dist/*.tar.gz
             dist/*.txt
             dist/Tests.xcresult
           if-no-files-found: error
