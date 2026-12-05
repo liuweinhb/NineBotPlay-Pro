@@ -1,31 +1,36 @@
-# 九号出行
+# 九号出行 0.2.0 · 实验版
 
-原生 SwiftUI iPhone 应用工程。目标设备：九号 MZ MIX 2024，2.4 英寸仪表，固件 1.5.6；用户系统 iOS 27 及以上，尚未实机验证。
+目标：九号 MZ MIX 2024 / 2.4 英寸仪表 1.5.6。原生 SwiftUI。当前未完成该车实测，不能当作已验证的完整投屏替代品。
 
-## 已实现
-- 简洁深色首页，240 × 320 原生表盘预览。
-- 电光脉冲、赛道橙线、冰川极简、日光高对比四套主题及本地记忆。
-- 大号等宽速度数字、分明的数据层级，演示速度滑杆。
-- 前台 GPS 速度、定位拒绝提示、过期定位清空；车辆未知数据不伪造。
+## 实现范围
+- 四套 240×320 表盘、主题记忆、前台 GPS（需主动启用）、演示模式。
+- CoreBluetooth 扫描，识别支持的广播，车主按 P 键确认本机配对。
+- 本机 Keychain 保存密钥、会话认证、指令白名单、超时和断线恢复。
+- 发现独立视频服务、MPEG-2 软件编码、实验性 RTP 分包、RTCP 心跳、无响应写入流控。
+- 只有导航通道确认且收到匹配心跳回复后才尝试发送画面。发送状态不等于仪表已显示。
+- 连接诊断导出、内置应用图标、明确权限说明。
 
-## 当前边界
-这不是已能投屏的成品。GitHub Actions 已编译成功，未签名预览 IPA 位于 dist/NineRide-preview-unsigned.ipa。尚未模拟器渲染或实车验证。没有实现车辆蓝牙认证、MPEG-2 编码、帧分包、传输流控或心跳。未验证 MZ MIX 2024 / 1.5.6 的协议，也不保证参考 F2z 的协议完全相同。不支持跨应用镜像、CarPlay 或锁屏投屏。
+尚未支持：车辆电量/电压读取、自动导航、跨 App 镜像、CarPlay、锁屏/后台投屏。未知车辆值显示“—”，演示数据不发送至仪表。固件要求改变码率或报告丢帧时会停止并保留诊断，尚无完整自适应策略。广播 v2/v3 允许尝试本地认证，其他账号/SDK 认证路径不冒充支持。
 
-## 无 Mac 构建预览版
-1. 在自己的 GitHub 创建仓库，将本目录内容作为仓库根目录上传（不上传 reference）。
-2. Actions → Build preview IPA → Run workflow。
-3. 成功后下载 NineRide-preview-unsigned artifact，其中包含未签名 IPA。
-4. 使用自有签名方式安装；签名工具、账号和 iOS 27 的兼容性需另外验证。
+## LiveContainer 安装
+导入 dist/NineRide-0.2.0-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
 
-已在私有仓库 https://github.com/realjuemie/NineRide 执行云端构建并通过： https://github.com/realjuemie/NineRide/actions/runs/47475532749 。包内 arm64 可执行文件和应用标识已核对。
+若显示“数据文件夹未创建”：长按应用 → 设置 → 容器 → 创建数据文件夹 → 输入名称 → 设置为默认容器 → 再启动。这一步由 LiveContainer 管理，无法靠 App 在启动前自行创建。不要直接删除其他已有容器数据。
 
-有 Mac 时安装 Xcode 和 XcodeGen，执行 `bash scripts/build-ipa.sh`。也可执行 `xcodegen generate` 后在 Xcode 打开生成的工程并设置自己的签名团队。
+官方容器说明：https://livecontainer.github.io/zh-CN/docs/guides/containers-and-external-data
 
-## 协议研究证据
-参考：https://github.com/yanjie233/NinebotPlay
-本地 reference/NinebotPlay 为原仓库快照，仅供研究，未将安卓代码集成到本应用。
-- README：240 × 320 蓝牙 MPEG2 的实测车型为 F2z；画面走九号自己的编码和发送链路。
-- app/src/main/java/dev/ichinomiya/ninebotenhance/hook/MirrorModule.java：引用官方 cn.ninebot.capture.mpeg2 编码类。
-- notification/DashboardHud.java：240 × 320 布局及顶部留白。
+首次启动不自动请求蓝牙或定位权限；扫描和启用 GPS 时才请求。LiveContainer 实际的蓝牙权限/钥匙串隔离仍需真机验证。直接通过 SideStore 安装本 App 是另一种运行路径，不等同于 LiveContainer。
 
-后续需要：针对用户车辆确认可用蓝牙通道与认证流程、合法获取实际会话协议样本、实现并验证编码与分包，再接通 SwiftUI 帧渲染输出。不能用五寸 Wi-Fi/H.264 协议冒充小屏适配。
+## 首次连接
+1. 停车、打开车辆电源，断开官方 App 占用的连接。
+2. 首页“连接车辆”→ 扫描 → 选择车辆。
+3. 点击“建立本机配对”，等待提示“车机已就绪”后短按 P 键。
+4. 配对保存成功后，选择“连接并测试投屏”。确认实验功能提示。
+5. 未出画时先导出诊断；不要以手机显示发送字节判定仪表兼容。
+
+## 构建与验证
+GitHub Actions 会从官方 FFmpeg n7.1.1 构建最小 MPEG-2 静态库，分别编译 arm64 真机和模拟器版本；执行协议/编码单元测试及冷启动、连接页面 UI 测试，上传结果包和截图。云端测试不代替 LiveContainer 和实车测试。
+
+本地 macOS：安装 Xcode、XcodeGen；依次执行 scripts/build-ffmpeg.sh、scripts/build-ipa.sh、scripts/test-simulator.sh。
+
+产物含可重新签名 IPA、源码、FFmpeg 源码和用于重新链接的目标文件。应用使用 AGPL-3.0；依赖说明见 THIRD_PARTY_NOTICES.md。官方 IPA、反汇编、密钥和用户车辆日志均不上传 GitHub。

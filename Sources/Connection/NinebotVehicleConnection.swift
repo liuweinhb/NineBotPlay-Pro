@@ -45,11 +45,18 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private var videoPackets: [Data] = []
     private var controlPackets: [Data] = []
     private var videoQueuedAt = Date()
-    var videoMTU: Int { min(512, peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 0) }
-    var videoQueueEmpty: Bool { videoPackets.isEmpty }
+    private var waitingVideoWrite = false
+    private func writeType(_ c: CBCharacteristic) -> CBCharacteristicWriteType {
+        c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+    }
+    var videoMTU: Int {
+        guard let peripheral, let rtpWrite, let rtcpWrite else { return 0 }
+        return min(512, peripheral.maximumWriteValueLength(for: writeType(rtpWrite)), peripheral.maximumWriteValueLength(for: writeType(rtcpWrite)))
+    }
+    var videoQueueEmpty: Bool { videoPackets.isEmpty && !waitingVideoWrite }
 
     func queueVideo(_ packets: [Data]) -> Bool {
-        guard phase == .active, videoChannelReady, videoPackets.isEmpty,
+        guard phase == .active, videoChannelReady, videoQueueEmpty,
               !packets.isEmpty, packets.count <= 2048,
               packets.allSatisfy({ !$0.isEmpty && $0.count <= videoMTU }) else { return false }
         videoPackets = packets; videoQueuedAt = Date(); pumpVideo(); return true
@@ -58,7 +65,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         guard phase == .active, videoChannelReady, data.count <= videoMTU, controlPackets.count < 4 else { return }
         controlPackets.append(data); pumpVideo()
     }
-    func clearVideo() { videoPackets.removeAll(); controlPackets.removeAll() }
+    func clearVideo() { videoPackets.removeAll(); controlPackets.removeAll(); waitingVideoWrite = false }
     private func pumpVideo() {
         guard let peripheral, peripheral.state == .connected, phase == .active,
               let rtpWrite, let rtcpWrite else { return }
@@ -67,15 +74,17 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         if !videoPackets.isEmpty && Date().timeIntervalSince(videoQueuedAt) > 3 {
             clearVideo(); fail(CWL("视频写入阻塞，请重新连接。"), retryable: false); return
         }
-        while peripheral.canSendWriteWithoutResponse {
-            if !controlPackets.isEmpty {
-                let packet = controlPackets.removeFirst()
-                peripheral.writeValue(packet, for: rtcpWrite, type: .withoutResponse)
-            } else if !videoPackets.isEmpty {
-                let packet = videoPackets.removeFirst()
-                peripheral.writeValue(packet, for: rtpWrite, type: .withoutResponse)
-                videoBytesSent += packet.count
-            } else { break }
+        guard !waitingVideoWrite else { return }
+        while !controlPackets.isEmpty || !videoPackets.isEmpty {
+            let isControl = !controlPackets.isEmpty
+            let characteristic = isControl ? rtcpWrite : rtpWrite
+            let type = writeType(characteristic)
+            if type == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
+            let packet = isControl ? controlPackets.removeFirst() : videoPackets.removeFirst()
+            waitingVideoWrite = type == .withResponse
+            peripheral.writeValue(packet, for: characteristic, type: type)
+            if !isControl { videoBytesSent += packet.count }
+            if waitingVideoWrite { return }
         }
     }
 
@@ -1077,12 +1086,12 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
             guard error == nil else { logBLE("视频服务发现失败"); return }
             for c in service.characteristics ?? [] {
                 discoveredVideoCharacteristics.append(c.uuid.uuidString + " properties=" + String(c.properties.rawValue))
-                if c.uuid == Self.videoRTP && c.properties.contains(.writeWithoutResponse) { rtpWrite = c }
-                if c.uuid == Self.videoRTCP && c.properties.contains(.writeWithoutResponse) { rtcpWrite = c }
+                if c.uuid == Self.videoRTP && (c.properties.contains(.writeWithoutResponse) || c.properties.contains(.write)) { rtpWrite = c }
+                if c.uuid == Self.videoRTCP && (c.properties.contains(.writeWithoutResponse) || c.properties.contains(.write)) { rtcpWrite = c }
                 if c.properties.contains(.notify) || c.properties.contains(.indicate) { item.setNotifyValue(true, for: c) }
             }
             videoChannelReady = rtpWrite != nil && rtcpWrite != nil
-            logBLE(videoChannelReady ? "小屏视频写入通道已发现，接收端仍待确认" : "未找到支持无响应写入的小屏双通道")
+            logBLE(videoChannelReady ? "小屏视频写入通道已发现，接收端仍待确认" : "未找到支持写入的小屏双通道")
             return
         }
         guard isCurrent(item), !disconnecting, phase == .discovering, service.uuid == Self.service else { return }
@@ -1154,6 +1163,13 @@ extension NinebotVehicleConnection: @preconcurrency CBPeripheralDelegate {
                 }
             }
         }
+    }
+
+    func peripheral(_ item: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isCurrent(item), !disconnecting, characteristic.service?.uuid == Self.videoService else { return }
+        waitingVideoWrite = false
+        if let error { clearVideo(); fail("视频写入失败：" + error.localizedDescription, retryable: false); return }
+        pumpVideo()
     }
 
     func peripheralIsReady(toSendWriteWithoutResponse item: CBPeripheral) {
