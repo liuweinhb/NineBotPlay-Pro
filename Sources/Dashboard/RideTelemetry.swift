@@ -2,7 +2,7 @@ import Foundation
 import CoreLocation
 import UIKit
 
-/// Foreground-only phone telemetry. Vehicle fields deliberately remain unavailable.
+/// Phone location is kept active in the background only for a requested ride session.
 final class RideTelemetry: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var snapshot = DialSnapshot()
     @Published private(set) var status = "定位未启用"
@@ -23,6 +23,13 @@ final class RideTelemetry: NSObject, ObservableObject, CLLocationManagerDelegate
         refresh()
     }
     deinit { timer?.invalidate() }
+    func setBackgroundLocation(_ enabled: Bool) {
+        guard let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
+              modes.contains("location") else { return }
+        manager.allowsBackgroundLocationUpdates = enabled
+        manager.showsBackgroundLocationIndicator = enabled
+        manager.pausesLocationUpdatesAutomatically = !enabled
+    }
     func enable() {
         enabled = true
         switch manager.authorizationStatus {

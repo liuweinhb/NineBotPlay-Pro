@@ -11,3 +11,10 @@
 - 本版本没有从官方包复制任何可执行模块。认证源自 CarWithin 本地开源实现，保留显式 P 键配对和密钥轮换保护。
 
 未验证：MZ MIX 2024 / 1.5.6 使用上述协议分支、视频服务是否需额外初始化、模式值、最佳码率/帧率、实际画面方位、心跳通知是否拆包、LiveContainer 下系统权限行为。因此本版本是可进行连接和协议试验的实现，不能标注为全功能已验证版。
+
+
+## 0.4.0 补充
+
+- MZ MIX 2024 / 1.5.6 已有用户确认蓝牙配对和实车出画。原厂 `NBVideoFactoryModule.bundle/2.4_inches_config.json` 的首块内容从 y=34 开始，黑底 `#000000`、文字 `#F5F5F5` 或 `#FFFFFF`，底部卡片 `#252525`。主题和媒体合成都预留这一顶部区域。
+- 固定只读映射依据 NinebotPlay 的 BatteryTelemetry/RideState 及基于配置提取的 [Segway E 系列寄存器表](https://nootnooot.codeberg.page/segway-ninebot-ble/devices/segway-escooter-e/)。DIS 01 / B1 为 10 mV 电压、B5 为百分比、BD 为有符号电机功率。MZ MIX 回包尚待验证，每个寄存器连续两次无回复后当次会话停止查询。
+- CarWithin 的浏览器原始视频入口返回 Annex B 视频，由本 App 解码后做等比例小屏合成。其本机 CarPlay 协商和配件身份仍由 CarWithin 管理。

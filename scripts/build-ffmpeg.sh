@@ -19,7 +19,8 @@ for sdk in iphoneos iphonesimulator; do
     --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-debug \
     --disable-avdevice --disable-avformat --disable-avfilter --disable-swresample \
     --disable-asm --enable-pic --enable-static --disable-shared \
-    --enable-avcodec --enable-avutil --enable-swscale --enable-encoder=mpeg2video
+    --enable-avcodec --enable-avutil --enable-swscale --enable-encoder=mpeg2video \
+    --enable-decoder=h264,hevc --enable-parser=h264,hevc
   make -j3
   make install
   popd

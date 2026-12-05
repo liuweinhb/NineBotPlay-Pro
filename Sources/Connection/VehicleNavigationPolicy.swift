@@ -16,6 +16,9 @@ enum VehicleNavigationPolicy {
             return authenticated && wantsNavigation && frame.payload == Data([1])
         case (0x23, 0x71, 0xff):
             return authenticated && !wantsNavigation && frame.payload.isEmpty
+        case (DashboardRegister.board, 0x01, let index):
+            return authenticated && wantsNavigation && DashboardRegister(rawValue: index) != nil
+                && frame.payload == Data([2])
         default:
             return false
         }

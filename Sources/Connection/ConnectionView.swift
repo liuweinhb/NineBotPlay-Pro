@@ -39,9 +39,10 @@ struct ConnectionView: View {
             }
             Section("2.4 英寸投屏 · 实验功能") {
                 Text(session.status)
+                LabeledContent("画面来源", value: session.source.rawValue)
                 if session.isRunning { Button("停止投屏", role: .destructive) { session.stop() } }
-                else { Button("连接并测试投屏") { projectionConfirm = true }.disabled(connection.garage.selected == nil || !connection.canScan) }
-                Text("MPEG-2 编码和蓝牙视频通道已接入。MZ MIX / 1.5.6 尚未实车验证，接收端未确认心跳时不会发送视频。").font(.footnote).foregroundStyle(.secondary)
+                else { Button("连接并测试投屏") { projectionConfirm = true }.disabled(connection.garage.selected == nil || !connection.canScan || (session.source == .photo && session.photoFrame == nil) || (session.source == .carPlay && session.carPlayPreview == nil)) }
+                Text("MZ MIX / 1.5.6 已有出画反馈。仪表确认心跳后开始发送画面。").font(.footnote).foregroundStyle(.secondary)
                 LabeledContent("已发送帧", value: "\(session.frames)")
                 LabeledContent("编码耗时", value: "\(session.encodeMilliseconds) ms")
                 LabeledContent("视频字节", value: "\(connection.videoBytesSent)")
@@ -57,7 +58,7 @@ struct ConnectionView: View {
             } message: { Text("会向当前车辆申请本机蓝牙密钥，并由你在车辆上按 P 键确认。") }
             .confirmationDialog("停车状态下测试", isPresented: $projectionConfirm, titleVisibility: .visible) {
                 Button("开始实验性投屏") { session.start() }
-            } message: { Text("此协议配置尚未在你的仪表验证。它会开启导航通道并尝试投屏；停止按钮可结束本次连接。") }
+            } message: { Text("将打开仪表的投屏通道并发送当前来源的画面。") }
             .alert("删除本机配对记录？", isPresented: Binding(get: { forgetID != nil }, set: { if !$0 { forgetID = nil } })) {
                 Button("取消", role: .cancel) { forgetID = nil }
                 Button("删除", role: .destructive) { if let id = forgetID { connection.forgetVehicle(id) }; forgetID = nil }

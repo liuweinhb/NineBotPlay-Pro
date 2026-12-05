@@ -33,6 +33,36 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
 
     var onLog: ((String) -> Void)?
     var onNavigationConfirmed: (() -> Void)?
+    private var dashboardRead: (register: DashboardRegister, deadline: Date)?
+    private var dashboardValues: [DashboardRegister: (number: Double, time: Date)] = [:]
+    private var dashboardMisses: [DashboardRegister: Int] = [:]
+    private var dashboardNext = Date.distantPast
+    private var dashboardOffset = 0
+
+    func pollDashboard(fields: Set<DialField>, now: Date) {
+        guard phase == .active, authenticated, wantsSession else { return }
+        if let pending = dashboardRead {
+            guard now >= pending.deadline else { return }
+            dashboardMisses[pending.register, default: 0] += 1
+            dashboardRead = nil
+        }
+        guard now >= dashboardNext, outgoing.isEmpty, videoQueueEmpty else { return }
+        let list = DashboardRegister.allCases.filter { fields.contains($0.field) && dashboardMisses[$0, default: 0] < 2 }
+        guard !list.isEmpty else { return }
+        let register = list[dashboardOffset % list.count]
+        dashboardOffset = (dashboardOffset + 1) % list.count
+        dashboardNext = now.addingTimeInterval(0.75)
+        dashboardRead = (register, now.addingTimeInterval(1.5))
+        do { try send(command: 0x01, destination: DashboardRegister.board, index: register.rawValue, payload: Data([2])) }
+        catch { dashboardRead = nil }
+    }
+
+    func dashboardValue(_ register: DashboardRegister, now: Date) -> Double? {
+        guard phase == .active, let value = dashboardValues[register],
+              now.timeIntervalSince(value.time) <= 5 else { return nil }
+        return value.number
+    }
+
     var onVideoFeedback: ((Data) -> Void)?
     @Published private(set) var videoChannelReady = false
     @Published private(set) var videoBytesSent = 0
@@ -528,6 +558,13 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             }
             return
         }
+        if phase == .active, authenticated, let pending = dashboardRead, Date() <= pending.deadline,
+           let value = pending.register.reading(from: frame) {
+            dashboardValues[pending.register] = (value, Date())
+            dashboardMisses[pending.register] = 0
+            dashboardRead = nil
+            return
+        }
         guard frame.src == 0x04 else { return }
         do {
             switch (phase, frame.command) {
@@ -789,6 +826,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     private func resetAttempt() {
+        dashboardRead = nil; dashboardValues.removeAll(); dashboardMisses.removeAll()
+        dashboardNext = .distantPast; dashboardOffset = 0
         clearVideo(); rtpWrite = nil; rtcpWrite = nil; videoChannelReady = false
         discoveredVideoCharacteristics.removeAll(); videoBytesSent = 0
         epoch &+= 1

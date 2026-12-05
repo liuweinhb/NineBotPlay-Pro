@@ -19,7 +19,19 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>用于显示骑行 GPS 速度，定位仅在你启用时使用。</string>
+	<string>用于显示骑行速度、方向和海拔，并在开启后台骑行时继续更新这些数据。</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>bluetooth-central</string>
+		<string>location</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>用于接收你选定的 CarWithin 局域网画面并转发到车辆仪表。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>用于扫描九号车辆、由车主确认配对并向小屏仪表发送画面。</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

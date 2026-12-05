@@ -37,16 +37,16 @@ enum DialField: String, Codable, CaseIterable, Identifiable {
         case .speed: return "GPS 速度"; case .clock: return "时间"; case .trip: return "本次里程"
         case .duration: return "骑行时长"; case .heading: return "行进方向"; case .altitude: return "GPS 海拔"
         case .phoneBattery: return "手机电量"; case .vehicleBattery: return "车辆电量"
-        case .voltage: return "车辆电压"; case .power: return "车辆功率"; case .custom: return "自定义文字"
+        case .voltage: return "车辆电压"; case .power: return "电机功率"; case .custom: return "自定义文字"
     } }
     var unit: String { switch self {
         case .speed: return "km/h"; case .trip: return "km"; case .duration: return "时:分"
         case .heading: return "°"; case .altitude: return "m"; case .phoneBattery, .vehicleBattery: return "%"
         case .voltage: return "V"; case .power: return "W"; default: return ""
     } }
-    var unavailable: Bool { [.vehicleBattery, .voltage, .power].contains(self) }
+    var usesVehicleData: Bool { [.vehicleBattery, .voltage, .power].contains(self) }
     var source: String {
-        if unavailable { return "待接入车辆数据，实测显示 —" }
+        if usesVehicleData { return "车辆蓝牙只读 · 无有效回复时显示 —" }
         switch self {
         case .speed, .heading, .altitude: return "手机 GPS · 需定位权限"
         case .trip, .duration: return "点击开始记录后累计 · 仅前台"
@@ -131,6 +131,9 @@ struct DialSnapshot {
     var heading: Double?
     var altitude: Double?
     var phoneBattery: Int?
+    var vehicleBattery: Int?
+    var vehicleVoltage: Double?
+    var motorPower: Int?
     var date = Date()
     var demo = false
     static var sample: Self {
@@ -147,9 +150,9 @@ struct DialSnapshot {
         case .heading: return heading.map { String(Int($0.rounded()) % 360) } ?? "—"
         case .altitude: return altitude.map { String(Int($0.rounded())) } ?? "—"
         case .phoneBattery: return phoneBattery.map(String.init) ?? "—"
-        case .vehicleBattery: return demo ? "86" : "—"
-        case .voltage: return demo ? "72.6" : "—"
-        case .power: return demo ? "860" : "—"
+        case .vehicleBattery: return demo ? "86" : vehicleBattery.map(String.init) ?? "—"
+        case .voltage: return demo ? "72.6" : vehicleVoltage.map { String(format: "%.1f", $0) } ?? "—"
+        case .power: return demo ? "860" : motorPower.map(String.init) ?? "—"
         case .custom: return custom.isEmpty ? "自由骑行" : String(custom.prefix(12))
         }
     }

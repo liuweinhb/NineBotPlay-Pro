@@ -14,7 +14,7 @@ jobs:
           path: |
             vendor/ffmpeg-iphoneos
             vendor/ffmpeg-iphonesimulator
-          key: ffmpeg-7.1.1-arm64-ios17-v1
+          key: ffmpeg-7.1.1-arm64-ios17-v2-codecs
       - name: Build MPEG-2 encoder
         run: bash scripts/build-ffmpeg.sh
       - name: Build device IPA
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: NineRide-0.3.1-build
+          name: NineRide-0.4.0-build
           path: |
             dist/*.ipa
             dist/*.sha256
