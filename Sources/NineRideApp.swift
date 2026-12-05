@@ -12,7 +12,14 @@ struct HomeView: View {
     @StateObject private var session = ProjectionSession()
     @StateObject private var music = MusicLibrary()
     @StateObject private var phoneMusic = PhoneMusicCapture()
-    private var currentMusic: MusicSnapshot { phoneMusic.source == .local ? music.snapshot : phoneMusic.snapshot }
+    @StateObject private var systemAudio = SystemAudioLyrics()
+    private var currentMusic: MusicSnapshot {
+        switch phoneMusic.source {
+        case .local: return music.snapshot
+        case .systemAudio: return systemAudio.snapshot
+        case .appleMusic, .carPlay: return phoneMusic.snapshot
+        }
+    }
     @AppStorage("projection.quality") private var projectionQuality: ProjectionQuality = .compatible
     @State private var showMusic = false
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
@@ -51,17 +58,27 @@ struct HomeView: View {
             updateLocation()
         }
         .onReceive(music.$snapshot) { if phoneMusic.source == .local { session.musicSnapshot = $0 } }
-        .onReceive(phoneMusic.$snapshot) { if phoneMusic.source != .local { session.musicSnapshot = $0 } }
+        .onReceive(phoneMusic.$snapshot) {
+            if phoneMusic.source == .appleMusic || phoneMusic.source == .carPlay { session.musicSnapshot = $0 }
+        }
         .onReceive(session.$accessoryMusic) { phoneMusic.receiveAccessoryMusic($0) }
         .onChange(of: phoneMusic.source) { _, value in
+            if value != .systemAudio { systemAudio.stop() }
             session.capturesCarPlayMusic = value == .carPlay
             session.musicSnapshot = currentMusic
+        }
+        .onChange(of: systemAudio.line) { _, _ in
+            if phoneMusic.source == .systemAudio { session.musicSnapshot = systemAudio.snapshot }
+        }
+        .onChange(of: systemAudio.active) { _, _ in
+            if phoneMusic.source == .systemAudio { session.musicSnapshot = systemAudio.snapshot }
         }
         .onChange(of: music.theme) { _, value in session.musicTheme = value }
         .onChange(of: projectionQuality) { _, value in session.outputQuality = value }
         .onChange(of: reservedTop) { _, value in session.reservedTop = value }
         .onChange(of: backgroundRide) { _, _ in updateLocation() }
         .onChange(of: session.source) { _, value in
+            if value != .music { systemAudio.stop() }
             phoneMusic.observeWhileSelected(value == .music)
             updateLocation()
         }
@@ -90,7 +107,10 @@ struct HomeView: View {
                 session.source = .photo
             }
         }
-        .sheet(isPresented: $showMusic) { MusicSettingsView(music: music, phone: phoneMusic, carPlayRunning: session.isLocalCarPlayRunning) }
+        .sheet(isPresented: $showMusic) {
+            MusicSettingsView(music: music, phone: phoneMusic, systemAudio: systemAudio,
+                              carPlayRunning: session.isLocalCarPlayRunning)
+        }
         .sheet(isPresented: $showInfo) { info }
         .alert("清零本次骑行？", isPresented: $showReset) {
             Button("取消", role: .cancel) {}
@@ -258,14 +278,20 @@ struct HomeView: View {
                     PrimaryActionLabel(title: "选图与裁切", icon: "crop")
                 }.buttonStyle(.borderedProminent)
             } else if session.source == .music {
-                MusicDial(theme: music.theme, music: currentMusic.hasTrack ? currentMusic : .sample,
+                MusicDial(theme: music.theme,
+                          music: currentMusic.hasTrack || phoneMusic.source == .systemAudio ? currentMusic : .sample,
                           reservedTop: reservedTop, accent: settings.configuration.accent.color)
                     .clipShape(.rect(cornerRadius: 14))
                 Button { showMusic = true } label: {
                     PrimaryActionLabel(title: "播放来源、封面与歌词", icon: "music.note")
                 }.buttonStyle(.borderedProminent)
                  .accessibilityIdentifier("musicSettings")
-                if phoneMusic.source != .local {
+                if phoneMusic.source == .systemAudio {
+                    Text(systemAudio.status).font(.footnote).foregroundStyle(.secondary)
+                    if systemAudio.active {
+                        Button("停止系统音频听写", systemImage: "stop.circle", action: systemAudio.stop)
+                    }
+                } else if phoneMusic.source != .local {
                     Text(currentMusic.hasTrack ? phoneMusic.source.rawValue : "等待 " + phoneMusic.source.rawValue + " 播放")
                         .font(.footnote).foregroundStyle(.secondary)
                 }

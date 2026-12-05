@@ -6,6 +6,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     case local = "本地音频"
     case appleMusic = "Apple Music"
     case carPlay = "CarPlay 正在播放"
+    case systemAudio = "系统音频听写"
 
     var id: Self { self }
 }
@@ -88,7 +89,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     }
 
     private func refresh() {
-        let observing = selected && source != .local
+        let observing = selected && (source == .appleMusic || source == .carPlay)
         if observing && timer == nil {
             let newTimer = Timer(timeInterval: 0.30, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
@@ -108,7 +109,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         var plainLyrics = ""
         var album = ""
         switch source {
-        case .local: return
+        case .local, .systemAudio: return
         case .appleMusic:
             guard authorization == .authorized else { publish(MusicSnapshot()); return }
             let player = MPMusicPlayerController.systemMusicPlayer

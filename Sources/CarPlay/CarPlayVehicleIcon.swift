@@ -4,6 +4,14 @@ import UIKit
 enum CarPlayVehicleIcon {
     static let pixels = 120
     static let customKey = "carPlay.customVehicleIcon"
+    static let labelKey = "carPlay.vehicleIconLabel"
+    static let defaultLabel = "九号"
+
+    static func normalizedLabel(_ value: String) -> String {
+        let label = value.components(separatedBy: .controlCharacters)
+            .joined(separator: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return label.isEmpty ? defaultLabel : String(label.prefix(12))
+    }
 
     // Original silhouette based on the upright stance and twin wheels of a Ninebot e-moped.
     static let preset: Data? = render { context, bounds in

@@ -83,7 +83,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         !isRunning && connection.canScan && connection.garage.selected != nil && hasProjectionPicture
     }
 
-    func beginLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data? = nil) {
+    func beginLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data? = nil,
+                           vehicleIconLabel: String = CarPlayVehicleIcon.defaultLabel) {
         stopCarPlay()
         guard let address = ReceiverConfiguration.wifiIPv4Address() else {
             carPlayStatus = "请先将 iPhone 连到 Wi-Fi，再启动本机 CarPlay"
@@ -92,7 +93,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         do {
             let identity = try CarPlayIdentityVault.load()
             let config = try ReceiverConfiguration(address: address, ssid: ssid, password: password,
-                                                   channel: channel, reservedTop: reservedTop, vehicleIcon: vehicleIcon)
+                                                   channel: channel, reservedTop: reservedTop, vehicleIcon: vehicleIcon,
+                                                   vehicleIconLabel: vehicleIconLabel)
             let keys = try AirPlayCredentials()
             let local = LocalCarPlayReceiver(frames: phoneFrames)
             let probe = SameDeviceProbe()

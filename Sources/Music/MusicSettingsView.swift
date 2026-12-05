@@ -5,7 +5,9 @@ import UniformTypeIdentifiers
 struct MusicSettingsView: View {
     @ObservedObject var music: MusicLibrary
     @ObservedObject var phone: PhoneMusicCapture
+    @ObservedObject var systemAudio: SystemAudioLyrics
     let carPlayRunning: Bool
+    @AppStorage("music.systemAudioLanguage") private var systemAudioLanguage = "zh-CN"
     @Environment(\.dismiss) private var dismiss
     private enum ImportKind { case audio, lyrics }
     @State private var importKind = ImportKind.audio
@@ -17,7 +19,13 @@ struct MusicSettingsView: View {
             Form {
                 Section("播放来源") {
                     Picker("来源", selection: $phone.source) {
-                        ForEach(MusicCaptureSource.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(MusicCaptureSource.allCases) { source in
+                            if #available(iOS 27.0, *) {
+                                Text(source.rawValue).tag(source)
+                            } else if source != .systemAudio {
+                                Text(source.rawValue).tag(source)
+                            }
+                        }
                     }
                     switch phone.source {
                     case .local:
@@ -33,41 +41,26 @@ struct MusicSettingsView: View {
                         Text(carPlayRunning
                              ? "读取本机 CarPlay 会话发布的播放信息。若在启动会话后才切换到此来源，请重启本机 CarPlay。"
                              : "选好此来源后，到 CarPlay 页启动本机会话。网易云、QQ 音乐等需启用 CarPlay 播放并发布曲目信息。")
+                    case .systemAudio:
+                        Text("经系统共享许可获取其他 App 的音频，在本机听写。受保护的音频可能无法采集，演唱听写可能有误。")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if phone.source != .local {
+                    if phone.source == .appleMusic || phone.source == .carPlay {
                         Toggle("联网匹配同步歌词", isOn: $phone.usesOnlineLyrics)
                         Text("打开后会把曲名、歌手、专辑和时长发送给 LRCLIB 查询。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Section(phone.source == .local ? "音乐文件" : "当前曲目") {
-                    if phone.source == .local {
-                        Button("选择音频", systemImage: "music.note") { beginImport(.audio) }
-                            .disabled(music.loading)
-                        PhotosPicker(selection: $cover, matching: .images) {
-                            Label("更换专辑封面", systemImage: "photo")
-                        }.disabled(!music.snapshot.hasTrack || music.loading)
-                        if music.loading { ProgressView() }
-                        if !music.status.isEmpty { Text(music.status).font(.footnote).foregroundStyle(.secondary) }
-                    } else if phone.snapshot.hasTrack {
-                        Text(phone.snapshot.title).font(.headline)
-                        if !phone.lyricsStatus.isEmpty {
-                            Text(phone.lyricsStatus).font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if !phone.lyricsImportError.isEmpty {
-                            Text(phone.lyricsImportError).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text("等待播放信息").foregroundStyle(.secondary)
-                    }
-                    Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { beginImport(.lyrics) }
-                        .disabled(phone.source == .local ? !music.snapshot.hasTrack || music.loading : !phone.snapshot.hasTrack)
+                if phone.source == .systemAudio {
+                    systemAudioSection
+                } else {
+                    lyricsPreview
+                    musicFiles
                 }
                 Section("投屏显示") {
                     Picker("布局", selection: $music.theme) {
                         ForEach(MusicTheme.allCases) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.navigationLink)
-
                 }
             }
             .navigationTitle("音乐投屏")
@@ -87,6 +80,62 @@ struct MusicSettingsView: View {
             if let cover, let data = try? await cover.loadTransferable(type: Data.self), !Task.isCancelled {
                 music.importCover(data)
             }
+        }
+    }
+
+    private var lyricsPreview: some View {
+        let playing = phone.source == .local ? music.snapshot : phone.snapshot
+        return Section("歌词预览") {
+            Text(playing.current.isEmpty ? "等待同步歌词" : playing.current)
+                .font(playing.current.isEmpty ? .body : .title2.weight(.semibold))
+                .foregroundStyle(playing.current.isEmpty ? .secondary : .primary)
+                .textSelection(.enabled)
+            if !playing.next.isEmpty { Text(playing.next).foregroundStyle(.secondary) }
+        }
+    }
+
+    private var systemAudioSection: some View {
+        Section("实时听写预览") {
+            Text(systemAudio.status).font(.footnote).foregroundStyle(.secondary)
+            if !systemAudio.line.isEmpty {
+                Text(systemAudio.line).font(.title2.weight(.semibold)).textSelection(.enabled)
+            }
+            Picker("听写语言", selection: $systemAudioLanguage) {
+                Text("普通话").tag("zh-CN")
+                Text("粤语").tag("yue-HK")
+                Text("英语").tag("en-US")
+            }.disabled(systemAudio.active)
+            if systemAudio.active {
+                Button("停止系统音频听写", systemImage: "stop.circle", action: systemAudio.stop)
+            } else {
+                Button("开始系统音频听写", systemImage: "waveform") { systemAudio.start(language: systemAudioLanguage) }
+            }
+        }
+    }
+
+    private var musicFiles: some View {
+        Section(phone.source == .local ? "音乐文件" : "当前曲目") {
+            if phone.source == .local {
+                Button("选择音频", systemImage: "music.note") { beginImport(.audio) }
+                    .disabled(music.loading)
+                PhotosPicker(selection: $cover, matching: .images) {
+                    Label("更换专辑封面", systemImage: "photo")
+                }.disabled(!music.snapshot.hasTrack || music.loading)
+                if music.loading { ProgressView() }
+                if !music.status.isEmpty { Text(music.status).font(.footnote).foregroundStyle(.secondary) }
+            } else if phone.snapshot.hasTrack {
+                Text(phone.snapshot.title).font(.headline)
+                if !phone.lyricsStatus.isEmpty {
+                    Text(phone.lyricsStatus).font(.footnote).foregroundStyle(.secondary)
+                }
+                if !phone.lyricsImportError.isEmpty {
+                    Text(phone.lyricsImportError).font(.footnote).foregroundStyle(.secondary)
+                }
+            } else {
+                Text("等待播放信息").foregroundStyle(.secondary)
+            }
+            Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { beginImport(.lyrics) }
+                .disabled(phone.source == .local ? !music.snapshot.hasTrack || music.loading : !phone.snapshot.hasTrack)
         }
     }
 

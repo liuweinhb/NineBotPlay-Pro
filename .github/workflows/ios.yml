@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
       - name: Upload device IPA and corresponding source
         uses: actions/upload-artifact@v4
         with:
-          name: NineBotPlay-Pro-0.6.1-ipa
+          name: NineBotPlay-Pro-0.6.2-ipa
           path: |
             dist/*.ipa
             dist/*.sha256
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: NineBotPlay-Pro-0.6.1-build
+          name: NineBotPlay-Pro-0.6.2-build
           path: |
             dist/*.png
             dist/*.mp4

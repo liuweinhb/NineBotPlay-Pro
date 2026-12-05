@@ -87,6 +87,37 @@ final class ProjectionSourceTests: XCTestCase {
         XCTAssertEqual(variants.first?["widthPixels"] as? Int, 120)
         XCTAssertEqual(variants.first?["prerendered"] as? Bool, true)
         XCTAssertNil(CarPlayVehicleIcon.validated(Data("example".utf8)))
+        let custom = try ReceiverConfiguration(address: "127.0.0.1", ssid: "Test", password: "",
+                                               channel: 36, reservedTop: 34, vehicleIconLabel: " 夜行\n 九号 ")
+        XCTAssertEqual(CarPlayInfo.build(custom)["oemIconLabel"] as? String, "夜行 九号")
+        XCTAssertEqual(CarPlayVehicleIcon.normalizedLabel("   "), "九号")
+        XCTAssertEqual(CarPlayVehicleIcon.normalizedLabel("abcdefghijklmnop"), "abcdefghijkl")
+    }
+
+    @MainActor func testWiFiPresetsReloadUpdateAndDelete() throws {
+        let service = "local.nineride.test.wifi.\(UUID())"
+        let presets = CarPlayWiFiPresets(service: service)
+        let first = try presets.save(name: "家里", ssid: "Home", password: "fixture-password", channel: 36)
+        let second = try presets.save(name: "随身热点", ssid: "Hotspot", password: "", channel: 11)
+        defer {
+            try? presets.remove(first.id)
+            try? presets.remove(second.id)
+        }
+        XCTAssertTrue(second.isOpen)
+        XCTAssertThrowsError(try presets.save(name: " 家里 ", ssid: "Other", password: "", channel: 36))
+        XCTAssertThrowsError(try presets.save(name: "不合法", ssid: "Other", password: "short", channel: 36))
+
+        let restored = CarPlayWiFiPresets(service: service)
+        restored.reload()
+        XCTAssertNil(restored.error)
+        XCTAssertEqual(restored.items, [first, second])
+        let updated = try restored.save(id: first.id, name: "路由器", ssid: "Updated", password: "new-password", channel: 149)
+        XCTAssertEqual(updated.id, first.id)
+        try restored.remove(second.id)
+        presets.reload()
+        XCTAssertEqual(presets.items, [updated])
+        try restored.remove(first.id)
+        XCTAssertTrue(restored.items.isEmpty)
     }
 
     func testAccessoryMusicMergesPartialUpdatesAndResetsOnTrackChange() throws {

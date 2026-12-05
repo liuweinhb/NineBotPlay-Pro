@@ -8,8 +8,16 @@ struct CarPlayCastView: View {
     @AppStorage("carPlay.ssid") private var ssid = ""
     @AppStorage("carPlay.openWiFi") private var openWiFi = false
     @AppStorage("carPlay.wifiChannel") private var channel = 36
+    @AppStorage("carPlay.selectedWiFiPreset") private var selectedPresetID = ""
     @AppStorage("carWithin.address") private var address = ""
     @AppStorage(CarPlayVehicleIcon.customKey) private var customVehicleIcon = Data()
+    @AppStorage(CarPlayVehicleIcon.labelKey) private var vehicleIconLabel = CarPlayVehicleIcon.defaultLabel
+    @StateObject private var wifiPresets = CarPlayWiFiPresets()
+    @State private var presetName = ""
+    @State private var showingSavePreset = false
+    @State private var updatingPreset = false
+    @State private var showingDeletePreset = false
+    @State private var presetError: String?
     @State private var vehiclePhoto: PhotosPickerItem?
     @State private var vehiclePhotoError = ""
     @State private var password = ""
@@ -58,14 +66,14 @@ struct CarPlayCastView: View {
                     Button {
                         session.beginLocalCarPlay(ssid: ssid.trimmingCharacters(in: .whitespacesAndNewlines),
                                                   password: openWiFi ? "" : password,
-                                                  channel: UInt8(clamping: channel), vehicleIcon: customVehicleIcon)
+                                                  channel: UInt8(clamping: channel), vehicleIcon: customVehicleIcon,
+                                                  vehicleIconLabel: vehicleIconLabel)
                     } label: {
                         PrimaryActionLabel(title: "启动本机 CarPlay", icon: "play.circle.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
-                    .disabled(!hasIdentity || ssid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                              (!openWiFi && !(8...63).contains(password.utf8.count)))
+                    .disabled(!hasIdentity || configuredNetwork == nil)
                     .accessibilityIdentifier("startLocalCarPlay")
                 }
                 Text(session.carPlayStatus).font(.footnote).foregroundStyle(.secondary)
@@ -73,19 +81,7 @@ struct CarPlayCastView: View {
                 Text("本机 CarPlay")
             }
 
-            Section("Wi-Fi 设置") {
-                TextField("当前 Wi-Fi 名称", text: $ssid)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .accessibilityIdentifier("carPlayWiFiName")
-                Toggle("开放网络（无密码）", isOn: $openWiFi)
-                if !openWiFi {
-                    SecureField("Wi-Fi 密码", text: $password)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
-                DisclosureGroup("高级设置") {
-                    Stepper("兼容信道 · \(channel)", value: $channel, in: 1...196)
-                }
-            }.disabled(session.isLocalCarPlayRunning)
+            wifiSection.disabled(session.isLocalCarPlayRunning)
 
             Section("配件认证") {
                 if CarPlayIdentityVault.hasBundledIdentity {
@@ -121,7 +117,23 @@ struct CarPlayCastView: View {
             }
         }
         .navigationTitle("CarPlay").navigationBarTitleDisplayMode(.inline)
-        .onAppear { refreshIdentity() }
+        .onAppear {
+            refreshIdentity()
+            wifiPresets.reload()
+            if password.isEmpty, let preset = selectedPreset, ssid == preset.ssid,
+               openWiFi == preset.isOpen, channel == Int(preset.channel) {
+                password = preset.password
+            }
+        }
+        .alert("保存 Wi-Fi 预设", isPresented: $showingSavePreset) {
+            TextField("预设名称", text: $presetName)
+            Button("保存") { savePreset() }
+            Button("取消", role: .cancel) {}
+        }
+        .alert("删除 Wi-Fi 预设？", isPresented: $showingDeletePreset) {
+            Button("删除", role: .destructive, action: removePreset)
+            Button("取消", role: .cancel) {}
+        }
         .task(id: vehiclePhoto) {
             guard let vehiclePhoto else { return }
             let data = try? await vehiclePhoto.loadTransferable(type: Data.self)
@@ -152,6 +164,91 @@ struct CarPlayCastView: View {
         }
     }
 
+    private var selectedPreset: CarPlayWiFiPreset? {
+        wifiPresets.items.first { $0.id.uuidString == selectedPresetID }
+    }
+
+    private var configuredNetwork: AccessoryMessages.WiFi? {
+        try? AccessoryMessages.WiFi(ssid: ssid.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    password: openWiFi ? "" : password, channel: UInt8(clamping: channel))
+    }
+
+    private var wifiSection: some View {
+        Section("Wi-Fi 设置") {
+            if !wifiPresets.items.isEmpty {
+                Menu {
+                    ForEach(wifiPresets.items) { preset in
+                        Button {
+                            applyPreset(preset)
+                        } label: {
+                            if preset.id == selectedPreset?.id { Label(preset.name, systemImage: "checkmark") }
+                            else { Text(preset.name) }
+                        }
+                    }
+                } label: {
+                    LabeledContent("Wi-Fi 预设", value: selectedPreset?.name ?? "快速选取")
+                }.accessibilityIdentifier("selectWiFiPreset")
+            }
+            TextField("当前 Wi-Fi 名称", text: $ssid)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityIdentifier("carPlayWiFiName")
+            Toggle("开放网络（无密码）", isOn: $openWiFi)
+            if !openWiFi {
+                SecureField("Wi-Fi 密码", text: $password)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+            }
+            DisclosureGroup("高级设置") {
+                Stepper("兼容信道 · \(channel)", value: $channel, in: 1...196)
+            }
+            Menu("保存与管理预设", systemImage: "bookmark") {
+                Button("存为新预设", systemImage: "plus") { showPresetEditor(update: false) }
+                    .disabled(configuredNetwork == nil)
+                if selectedPreset != nil {
+                    Button("更新所选预设", systemImage: "pencil") { showPresetEditor(update: true) }
+                        .disabled(configuredNetwork == nil)
+                    Button("删除所选预设", systemImage: "trash", role: .destructive) { showingDeletePreset = true }
+                }
+            }
+            if let error = presetError ?? wifiPresets.error {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func applyPreset(_ preset: CarPlayWiFiPreset) {
+        selectedPresetID = preset.id.uuidString
+        ssid = preset.ssid
+        password = preset.password
+        openWiFi = preset.isOpen
+        channel = Int(preset.channel)
+        presetError = nil
+    }
+
+    private func showPresetEditor(update: Bool) {
+        updatingPreset = update
+        presetName = update ? (selectedPreset?.name ?? ssid) : ssid
+        showingSavePreset = true
+    }
+
+    private func savePreset() {
+        guard let configuredNetwork else { return }
+        do {
+            let preset = try wifiPresets.save(id: updatingPreset ? selectedPreset?.id : nil, name: presetName,
+                                             ssid: configuredNetwork.ssid, password: configuredNetwork.password,
+                                             channel: configuredNetwork.channel)
+            applyPreset(preset)
+        } catch { presetError = error.localizedDescription }
+    }
+
+    private func removePreset() {
+        guard let selectedPreset else { return }
+        do {
+            try wifiPresets.remove(selectedPreset.id)
+            selectedPresetID = ""
+            presetError = nil
+        } catch { presetError = error.localizedDescription }
+    }
+
     private var vehicleIconSection: some View {
         Section("CarPlay 车标") {
             HStack(spacing: 12) {
@@ -160,16 +257,25 @@ struct CarPlayCastView: View {
                     Image(uiImage: image).resizable().frame(width: 44, height: 44)
                         .accessibilityHidden(true)
                 }
-                Text(customVehicleIcon.isEmpty ? "九号电摩" : "自定义车标")
+                Text(CarPlayVehicleIcon.normalizedLabel(vehicleIconLabel))
             }
+            TextField("车标文字", text: $vehicleIconLabel)
+                .textInputAutocapitalization(.never)
+                .onChange(of: vehicleIconLabel) { _, value in
+                    if value.count > 12 { vehicleIconLabel = String(value.prefix(12)) }
+                }
             PhotosPicker(selection: $vehiclePhoto, matching: .images) {
                 Label("从相册选择车标", systemImage: "photo")
             }.accessibilityIdentifier("pickCarPlayIcon")
-            if !customVehicleIcon.isEmpty {
-                Button("恢复默认车标") { customVehicleIcon = Data(); vehiclePhotoError = "" }
+            if !customVehicleIcon.isEmpty || vehicleIconLabel != CarPlayVehicleIcon.defaultLabel {
+                Button("恢复默认车标") {
+                    customVehicleIcon = Data()
+                    vehicleIconLabel = CarPlayVehicleIcon.defaultLabel
+                    vehiclePhotoError = ""
+                }
             }
             if !vehiclePhotoError.isEmpty { Text(vehiclePhotoError).foregroundStyle(.secondary) }
-            Text("车标显示在 CarPlay 主屏幕。更换图片后重新启动本机 CarPlay 生效。")
+            Text("车标图片和文字显示在 CarPlay 主屏幕，重新连接后生效。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

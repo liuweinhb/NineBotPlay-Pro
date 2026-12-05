@@ -57,7 +57,7 @@ enum CarPlayInfo {
             "displays": [display], "hidDevices": hidDevices]
         if let icon = config.vehicleIcon {
             info["oemIconVisible"] = true
-            info["oemIconLabel"] = "九号"
+            info["oemIconLabel"] = config.vehicleIconLabel
             info["oemIcons"] = [["imageData": icon, "widthPixels": CarPlayVehicleIcon.pixels,
                                  "heightPixels": CarPlayVehicleIcon.pixels, "prerendered": true] as [String: Any]]
         }

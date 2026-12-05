@@ -26,6 +26,7 @@
 	<array>
 		<string>bluetooth-central</string>
 		<string>audio</string>
+		<string>screen-capture</string>
 		<string>location</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>

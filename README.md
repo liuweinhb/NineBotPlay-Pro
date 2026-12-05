@@ -1,4 +1,4 @@
-# NineBotPlay Pro 0.6.1 · 实验版
+# NineBotPlay Pro 0.6.2 · 实验版
 
 目标：九号 MZ MIX 2024 / 2.4 英寸仪表 1.5.6。原生 SwiftUI。用户已在该车型上确认配对和出画。新增路径仍需分别实车复测。
 
@@ -28,8 +28,15 @@
 - 「连接车机 → 仪表画质」可选择兼容或高清。高清提高视频码率，若仪表或蓝牙带宽不足可切回兼容；两档均输出 240×320，并保留顶部安全区。
 - 首页「音乐」内置逐句歌词、封面电台、双行字幕三套布局。支持本地音频、封面和同步 LRC，并可在「播放来源、封面与歌词」中切换到手机正在播放。
 
+## Wi-Fi 预设与车标
+
+在 CarPlay 页填写 Wi-Fi 名称、密码和信道后，通过「保存与管理预设」存为预设。下次可在「Wi-Fi 预设」直接切换，也可以更新或删除所选预设。预设保存在此设备钥匙串，切换预设会填入设置，iPhone 仍要加入所选的网络。
+
+「CarPlay 车标」可独立修改图案和下方文字。文字最长 12 个字符，重新连接后应用。
+
 ## 手机正在播放
 
+- **系统音频听写（iOS 27，实验）** · 选择「系统音频听写」并启动，在系统弹窗允许全屏共享后，在播放器播放并返回本 App 查看听写预览。音频仅在本机处理，不保存屏幕或音频。受保护的音频可能无法获取，结果是语音模型对演唱内容的估计，可能和原歌词不同。在模拟器和 LiveContainer 中的系统共享能力仍受环境限制。[Apple ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) · [Apple 本机听写](https://developer.apple.com/documentation/speech/dictationtranscriber)
 - **Apple Music** · 选择此来源并完成一次媒体资料授权，随后直接在音乐 App 播放。仪表跟随曲名、歌手、可用的封面和进度。歌曲资料提供的歌词可以显示；只有带时间戳的 LRC 才随进度滚动。参考 [Apple 的系统音乐播放器文档](https://developer.apple.com/documentation/mediaplayer/mpmusicplayercontroller/systemmusicplayer)。
 - **CarPlay 正在播放（实验）** · 先选择此来源，再从软件的 CarPlay 页启动本机会话。软件订阅已建立的配件会话发送的曲名、歌手、应用和播放信息。网易云、QQ 音乐及其他应用能否显示取决于 iPhone 在此会话中发布的数据。当前跨应用链路不接收封面文件和歌词。手动导入的 LRC 会在当前曲目跟随进度，切歌后清除。仍需用 iPhone 和仪表验证。
 - **本地音频** · 可选本地音频和封面，也可为歌曲导入 LRC。
@@ -46,7 +53,7 @@ iPhone 仍需要加入一个 Wi-Fi 局域网来启动本机 CarPlay。Wi-Fi 可�
 查阅了 [Apple 的无线 CarPlay 连接说明](https://support.apple.com/en-euro/guide/iphone/iph6860e6b53/27/ios/27)、[CarWithin 的同机热点实验](https://github.com/xmz28/CarWithin/pull/57) 和 [OpenXPlay 的直连与中继方案](https://openxplay.org/en/how-it-works)。现有资料没有证实同一台 iPhone 在关闭 Wi-Fi、无外部设备时能仅凭蜂窝数据稳定启动 CarPlay。OpenXPlay 的直连需要车机支持相应的 Wi-Fi 方案，中继则使用另一台设备。
 
 ## LiveContainer 安装
-导入 dist/NineBotPlay-Pro-0.6.1-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
+导入 dist/NineBotPlay-Pro-0.6.2-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
 
 若显示“数据文件夹未创建”：长按应用 → 设置 → 容器 → 创建数据文件夹 → 输入名称 → 设置为默认容器 → 再启动。这一步由 LiveContainer 管理，无法靠 App 在启动前自行创建。不要直接删除其他已有容器数据。
 
@@ -64,7 +71,7 @@ iPhone 仍需要加入一个 Wi-Fi 局域网来启动本机 CarPlay。Wi-Fi 可�
 ## 构建与验证
 GitHub Actions 会从官方 FFmpeg n7.1.1 构建 MPEG-2 编码与 H.264/HEVC 解码静态库，分别编译 arm64 真机和模拟器版本；执行协议/编码、配置保存、GPS 里程过滤和全部主题渲染测试，以及冷启动、连接页面 UI 测试，上传结果包和截图。云端测试不代替 LiveContainer 和实车测试。
 
-本地 macOS：安装 Xcode、XcodeGen；依次执行 scripts/build-ffmpeg.sh、scripts/build-ipa.sh、scripts/test-simulator.sh。
+本地 macOS：安装 Xcode 27、XcodeGen；依次执行 scripts/build-ffmpeg.sh、scripts/build-ipa.sh、scripts/test-simulator.sh。
 
 产物含可重新签名 IPA、源码、FFmpeg 源码和用于重新链接的目标文件。应用使用 AGPL-3.0；依赖说明见 THIRD_PARTY_NOTICES.md。官方 IPA、反汇编、密钥和用户车辆日志均不上传 GitHub。
 
