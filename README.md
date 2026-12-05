@@ -1,4 +1,4 @@
-# NineBotPlay Pro 0.6.2 · 实验版
+# NineBotPlay Pro 0.6.3 · 实验版
 
 目标：九号 MZ MIX 2024 / 2.4 英寸仪表 1.5.6。原生 SwiftUI。用户已在该车型上确认配对和出画。新增路径仍需分别实车复测。
 
@@ -24,7 +24,7 @@
 
 固件要求改变码率或报告丢帧时会停止并保留诊断，尚无完整自适应策略。广播 v2/v3 允许尝试本地认证。
 
-- 手机 CarPlay 预览直接取解码帧，申请高达 60 FPS 的源画面，并用独立屏幕刷新驱动显示。仪表仍使用 10 帧/秒的 BLE 发送节奏。实机帧率取决于系统协商和性能。
+- 手机 CarPlay 预览直接取解码帧，申请高达 60 FPS 的源画面，并用独立屏幕刷新驱动显示。仪表从 10 帧起步，链路稳定时逐级提高至 20 帧/秒目标。蓝牙繁忙时会降速，仪表反馈异常时尝试回到 10 帧并发送新关键帧。连接页可选固定 10 帧，传输详情显示发送队列的实测帧率；实际仪表刷新待实车验证。
 - 「连接车机 → 仪表画质」可选择兼容或高清。高清提高视频码率，若仪表或蓝牙带宽不足可切回兼容；两档均输出 240×320，并保留顶部安全区。
 - 首页「音乐」内置逐句歌词、封面电台、双行字幕三套布局。支持本地音频、封面和同步 LRC，并可在「播放来源、封面与歌词」中切换到手机正在播放。
 
@@ -36,8 +36,9 @@
 
 ## 手机正在播放
 
-旧版的「CarPlay 正在播放」已移除。此前选择此来源的设置会恢复为本地音频。CarPlay 投屏独立启动。
+选择「CarPlay 歌词」后启动本机 CarPlay。CarPlay 页可以在仪表的画面与音乐歌词之间切换；切换投屏来源时本机 CarPlay 会话继续运行。
 
+- **CarPlay 歌词（实验）** · 「歌名栏显示滚动歌词」打开时，将播放器发送的歌手字段作为曲名，将动态变化的歌名字段作为歌词。关闭该选项可查看普通曲目信息。具备文件传输能力的会话会尝试接收播放器提供的封面。封面和网易云、QQ 音乐的字段更新需真机验证。
 - **系统音频听写（iOS 27，实验）** · 选择「系统音频听写」并启动，在系统弹窗允许全屏共享后，在播放器播放并返回本 App 查看听写预览。音频仅在本机处理，不保存屏幕或音频。受保护的音频可能无法获取，结果是语音模型对演唱内容的估计，可能和原歌词不同。在模拟器和 LiveContainer 中的系统共享能力仍受环境限制。[Apple ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) · [Apple 本机听写](https://developer.apple.com/documentation/speech/dictationtranscriber)
 - **Apple Music** · 选择此来源并完成一次媒体资料授权，随后直接在音乐 App 播放。仪表跟随曲名、歌手、可用的封面和进度。歌曲资料提供的歌词可以显示；只有带时间戳的 LRC 才随进度滚动。参考 [Apple 的系统音乐播放器文档](https://developer.apple.com/documentation/mediaplayer/mpmusicplayercontroller/systemmusicplayer)。
 - **本地音频** · 可选本地音频和封面，也可为歌曲导入 LRC。
@@ -54,7 +55,7 @@ iPhone 仍需要加入一个 Wi-Fi 局域网来启动本机 CarPlay。Wi-Fi 可�
 查阅了 [Apple 的无线 CarPlay 连接说明](https://support.apple.com/en-euro/guide/iphone/iph6860e6b53/27/ios/27)、[CarWithin 的同机热点实验](https://github.com/xmz28/CarWithin/pull/57) 和 [OpenXPlay 的直连与中继方案](https://openxplay.org/en/how-it-works)。现有资料没有证实同一台 iPhone 在关闭 Wi-Fi、无外部设备时能仅凭蜂窝数据稳定启动 CarPlay。OpenXPlay 的直连需要车机支持相应的 Wi-Fi 方案，中继则使用另一台设备。
 
 ## LiveContainer 安装
-导入 dist/NineBotPlay-Pro-0.6.2-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
+导入 dist/NineBotPlay-Pro-0.6.3-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
 
 若显示“数据文件夹未创建”：长按应用 → 设置 → 容器 → 创建数据文件夹 → 输入名称 → 设置为默认容器 → 再启动。这一步由 LiveContainer 管理，无法靠 App 在启动前自行创建。不要直接删除其他已有容器数据。
 
@@ -80,6 +81,7 @@ GitHub Actions 默认使用官方 FFmpeg n7.1.1 构建 arm64 真机 IPA 并上�
 ## 参考项目
 
 - [CarWithin](https://github.com/xmz28/CarWithin) 提供了车辆连接与同机 CarPlay 接收的上游实现。
+- CarPlay 曲目信息和封面传输字段参考 [xcertplay](https://github.com/shilapi/xcertplay) 和 [Redline Digital Dash](https://dashboard-docs.redline-labs.com/design/carplay-port.html)。
 - [PlayPort](https://github.com/youcci/playport) 是部分 CarPlay 协议实现的上游，保留相应 GPL 通知。
 - [NinebotPlay](https://github.com/yanjie233/NinebotPlay) 用于仪表寄存器和兼容性研究。
 - [FFmpeg](https://github.com/FFmpeg/FFmpeg) 提供视频编解码，[BigInt](https://github.com/attaswift/BigInt) 提供协议需要的大整数运算。

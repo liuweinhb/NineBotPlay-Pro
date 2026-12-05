@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// Main-queue session for the direct accessory transport.
 final class SameDeviceProbe {
@@ -19,6 +20,13 @@ final class SameDeviceProbe {
     private var requested = false
     private var controlConnected = false
     private var expectsLocalControl = true
+    var wantsMusic = false
+    var onMusic: ((CarPlayMusicInfo) -> Void)?
+    private var music = CarPlayMusicInfo()
+    private var subscribedToMusic = false
+    private var artworkSession: UInt8?
+    private var artworkReceiver = CarPlayArtworkReceiver()
+    private var earlyArtwork: (id: UInt8, image: UIImage?, receivedAt: TimeInterval)?
     var onLog: ((String) -> Void)?
     var onFinished: ((String) -> Void)?
     var onStage: ((String) -> Void)?
@@ -36,8 +44,10 @@ final class SameDeviceProbe {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 guard let self, self.active, self.generation == run else { return }
                 do {
+                    var parameters = Data([1, 5, 8, 0, 7, 0xd0, 0, 0xfa, 3, 3, 1, 0, 1])
+                    if self.wantsMusic { parameters.append(contentsOf: [12, 1, 2]) }
                     let syn = IAP2Packet(control: 0x80, sequence: self.sequence, acknowledgement: 0, session: 0,
-                        payload: Data([1, 5, 8, 0, 7, 0xd0, 0, 0xfa, 3, 3, 1, 0, 1]))
+                                         payload: parameters)
                     try self.transport.send(syn.encoded())
                 } catch { self.finish(CWL("本机传输写入失败：{1}", [String(describing: error.localizedDescription)])) }
             }
@@ -62,11 +72,21 @@ final class SameDeviceProbe {
         active = false; generation = UUID(); transport.stop(); transport.onData = nil; parser = IAP2Parser()
         identity = nil; configuration = nil; messageBytes = Data(); sequence = 0x10; acknowledgement = 0
         session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlConnected = false
+        music = CarPlayMusicInfo(); subscribedToMusic = false; artworkSession = nil
+        artworkReceiver = CarPlayArtworkReceiver(); earlyArtwork = nil
     }
     func didConnectControl() {
         guard active else { return }
         controlConnected = true
         stage(CWL("CarPlay 控制连接已建立，正在协商会话"))
+    }
+
+    func videoDidStart() {
+        guard active, wantsMusic, authenticated, identified, !subscribedToMusic else { return }
+        // Do not make the optional subscription a condition for video bring-up.
+        subscribedToMusic = true
+        do { try send(CarPlayMusicInfo.subscribe(artwork: artworkSession != nil)) }
+        catch { onLog?("未能订阅 CarPlay 媒体信息") }
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
         let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
@@ -79,10 +99,13 @@ final class SameDeviceProbe {
         try transport.send(IAP2Packet(control: 0x40, sequence: sequence, acknowledgement: acknowledgement, session: 0).encoded())
     }
     private func send(_ message: IAP2Message) throws {
+        try sendPayload(message.encoded(), session: session)
+        onLog?(String(format: CWL("发送 iAP2 消息 0x%04X"), message.id))
+    }
+    private func sendPayload(_ payload: Data, session: UInt8) throws {
         sequence &+= 1
         try transport.send(IAP2Packet(control: 0x40, sequence: sequence, acknowledgement: acknowledgement,
-            session: session, payload: message.encoded()).encoded())
-        onLog?(String(format: CWL("发送 iAP2 消息 0x%04X"), message.id))
+            session: session, payload: payload).encoded())
     }
     private func receive(_ data: Data) {
         guard active else { return }
@@ -95,11 +118,26 @@ final class SameDeviceProbe {
                     if packet.control & 0x20 != 0 { throw ProtocolError.malformed(CWL("iOS 重置了 iAP2 链路")) }
                     if packet.control & 0x80 != 0 {
                         guard packet.payload.count >= 13 else { throw ProtocolError.malformed(CWL("iAP2 SYN 长度不足")) }
-                        session = packet.payload[packet.payload.startIndex + 10]
+                        let descriptors = stride(from: 10, to: packet.payload.count - 2, by: 3)
+                        session = descriptors.first { packet.payload.byte($0 + 1) == 0 }
+                            .map { packet.payload.byte($0) } ?? packet.payload.byte(10)
+                        if wantsMusic {
+                            artworkSession = descriptors.first { packet.payload.byte($0 + 1) == 1 && packet.payload.byte($0 + 2) >= 2 }
+                                .map { packet.payload.byte($0) }
+                        }
                         linked = true; try ack(); stage(CWL("本机 iAP2 链路已连接，正在等待配件认证"))
                         continue
                     }
-                    guard linked, packet.session == session, !packet.payload.isEmpty else { continue }
+                    guard linked, !packet.payload.isEmpty else { continue }
+                    if packet.session == artworkSession, packet.session != session {
+                        try? ack()
+                        if lastPayloadSequence != packet.sequence {
+                            lastPayloadSequence = packet.sequence
+                            if subscribedToMusic { handleArtwork(packet.payload, session: packet.session) }
+                        }
+                        continue
+                    }
+                    guard packet.session == session else { continue }
                     try ack()
                     if lastPayloadSequence == packet.sequence { continue }
                     lastPayloadSequence = packet.sequence
@@ -129,7 +167,17 @@ final class SameDeviceProbe {
             try send(IAP2Message(id: 0xaa03, parameters: [IAP2Parameter(id: 0, value: identity.sign(challenge: challenge))]))
         case 0xaa04: finish(CWL("iOS 拒绝了配件认证（0xAA04）"))
         case 0xaa05: authenticated = true; stage(CWL("iOS 已接受配件认证"))
-        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID))
+        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID, music: wantsMusic))
+        case CarPlayMusicInfo.updateID:
+            guard subscribedToMusic else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if (try? music.apply(message, at: now)) != nil {
+                if let earlyArtwork, now - earlyArtwork.receivedAt < 5, music.artworkID == earlyArtwork.id {
+                    music.artwork = earlyArtwork.image
+                    self.earlyArtwork = nil
+                }
+                onMusic?(music)
+            }
         case 0x1d02: identified = true; stage(CWL("iOS 已接受配件识别，正在等待 CarPlay 可用通知"))
         case 0x1d03:
             let rejected = message.parameters.map { String(format: "%04X:%@", $0.id, $0.value.prefix(32).map { String(format: "%02X", $0) }.joined()) }.joined(separator: ",")
@@ -159,6 +207,20 @@ final class SameDeviceProbe {
                 ? CWL("已请求在 {1}:{2} 启动 CarPlay，会话正在等待 TCP 连接", [String(describing: configuration.address), String(describing: configuration.port)])
                 : CWL("已向 {1}（{2}:{3}）请求 CarPlay。请保持此 App 运行并查看 iPad 画面。", [String(describing: configuration.name), String(describing: configuration.address), String(describing: configuration.port)]))
         default: onLog?(String(format: CWL("未处理的配件消息 0x%04X"), message.id))
+        }
+    }
+
+    private func handleArtwork(_ packet: Data, session: UInt8) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let result = artworkReceiver.receive(packet, at: now, expectedID: music.artworkID)
+        if let reply = result.reply { try? sendPayload(reply, session: session) }
+        guard result.completed else { return }
+        let id = packet.byte(0)
+        if music.artworkID == id {
+            music.artwork = result.artwork
+            onMusic?(music)
+        } else {
+            earlyArtwork = (id, result.artwork, now)
         }
     }
 }

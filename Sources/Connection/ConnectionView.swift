@@ -4,6 +4,7 @@ struct ConnectionView: View {
     @ObservedObject var connection: NinebotVehicleConnection
     @ObservedObject var session: ProjectionSession
     @AppStorage("projection.quality") private var quality: ProjectionQuality = .compatible
+    @AppStorage("projection.frameRate") private var frameRate: ProjectionFrameRate = .automatic
     @State private var pairingConfirm = false
     @State private var forgetID: UUID?
     var body: some View {
@@ -66,6 +67,7 @@ struct ConnectionView: View {
             } else {
                 Button {
                     session.outputQuality = quality
+                    session.frameRate = frameRate
                     session.start()
                 } label: {
                     PrimaryActionLabel(title: "一键开始投屏", icon: "play.rectangle.fill")
@@ -89,11 +91,16 @@ struct ConnectionView: View {
                 Picker("仪表画质", selection: $quality) {
                     ForEach(ProjectionQuality.allCases) { Text($0.rawValue).tag($0) }
                 }.onChange(of: quality) { _, value in session.outputQuality = value }
+                Picker("仪表帧率", selection: $frameRate) {
+                    ForEach(ProjectionFrameRate.allCases) { Text($0.rawValue).tag($0) }
+                }
             }
             Text(session.status).font(.footnote).foregroundStyle(.secondary)
             if session.isRunning {
                 DisclosureGroup("传输详情") {
                     LabeledContent("已发送帧", value: "\(session.frames)")
+                    LabeledContent("目标帧率", value: "\(session.targetFPS) FPS")
+                    LabeledContent("蓝牙入队帧率", value: String(format: "%.1f FPS", session.outgoingFPS))
                     LabeledContent("编码耗时", value: "\(session.encodeMilliseconds) ms")
                     LabeledContent("视频字节", value: "\(connection.videoBytesSent)")
                 }

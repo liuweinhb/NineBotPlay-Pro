@@ -305,14 +305,29 @@ struct CarPlayCastView: View {
             } else {
                 Text("等待画面").foregroundStyle(.secondary)
             }
-            if session.isRunning {
-                Button("查看车机连接", action: openConnection)
-            } else if session.canStartProjection && session.source == .carPlay {
-                Button { session.start() } label: {
-                    PrimaryActionLabel(title: "一键投屏到车机", icon: "play.rectangle.fill")
-                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            if session.hasCarPlayFrame {
+                if session.source != .carPlay || !session.isRunning {
+                    Button {
+                        session.source = .carPlay
+                        if !session.isRunning { session.start() }
+                    } label: {
+                        PrimaryActionLabel(title: session.isRunning ? "切回 CarPlay 画面" : "一键投屏到车机",
+                                           icon: "play.rectangle.fill")
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .disabled(!session.isRunning && session.connection.garage.selected == nil)
+                }
+                if session.carPlayMusicRequested && session.carPlayMusicEnabled && session.source != .music {
+                    Button("投屏音乐歌词", systemImage: "music.note") {
+                        session.source = .music
+                        if !session.isRunning { session.start() }
+                    }.disabled(!session.musicSnapshot.hasTrack || (!session.isRunning && session.connection.garage.selected == nil))
+                }
+                if session.isRunning { Button("查看车机连接", action: openConnection) }
             } else {
                 Button("前往连接车机", action: openConnection)
+            }
+            if session.isLocalCarPlayRunning && session.carPlayMusicRequested && !session.carPlayMusicEnabled {
+                Text("当前会话使用兼容画面模式。").font(.footnote).foregroundStyle(.secondary)
             }
             Text("仪表顶部保留 \(session.reservedTop) px。画面按比例排在状态区下方，输出仍为 240 × 320。本机预览可触控。").font(.footnote).foregroundStyle(.secondary)
         }

@@ -73,6 +73,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private var rtpWrite: CBCharacteristic?
     private var rtcpWrite: CBCharacteristic?
     private var videoPackets: [Data] = []
+    private var videoPacketIndex = 0
     private var controlPackets: [Data] = []
     private var videoQueuedAt = Date()
     private var waitingVideoWrite = false
@@ -84,18 +85,22 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         return min(512, peripheral.maximumWriteValueLength(for: writeType(rtpWrite)), peripheral.maximumWriteValueLength(for: writeType(rtcpWrite)))
     }
     var videoQueueEmpty: Bool { videoPackets.isEmpty && !waitingVideoWrite }
+    var videoReadyForNextFrame: Bool {
+        guard videoQueueEmpty, outgoing.isEmpty, let peripheral, let rtpWrite else { return false }
+        return writeType(rtpWrite) == .withResponse || peripheral.canSendWriteWithoutResponse
+    }
 
     func queueVideo(_ packets: [Data]) -> Bool {
         guard phase == .active, videoChannelReady, videoQueueEmpty,
               !packets.isEmpty, packets.count <= 2048,
               packets.allSatisfy({ !$0.isEmpty && $0.count <= videoMTU }) else { return false }
-        videoPackets = packets; videoQueuedAt = Date(); pumpVideo(); return true
+        videoPackets = packets; videoPacketIndex = 0; videoQueuedAt = Date(); pumpVideo(); return true
     }
     func queueControl(_ data: Data) {
         guard phase == .active, videoChannelReady, data.count <= videoMTU, controlPackets.count < 4 else { return }
         controlPackets.append(data); pumpVideo()
     }
-    func clearVideo() { videoPackets.removeAll(); controlPackets.removeAll(); waitingVideoWrite = false }
+    func clearVideo() { videoPackets.removeAll(); videoPacketIndex = 0; controlPackets.removeAll(); waitingVideoWrite = false }
     private func pumpVideo() {
         guard let peripheral, peripheral.state == .connected, phase == .active,
               let rtpWrite, let rtcpWrite else { return }
@@ -105,15 +110,27 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
             clearVideo(); fail(CWL("视频写入阻塞，请重新连接。"), retryable: false); return
         }
         guard !waitingVideoWrite else { return }
+        var enqueuedBytes = 0
+        defer { if enqueuedBytes > 0 { videoBytesSent += enqueuedBytes } }
         while !controlPackets.isEmpty || !videoPackets.isEmpty {
             let isControl = !controlPackets.isEmpty
             let characteristic = isControl ? rtcpWrite : rtpWrite
             let type = writeType(characteristic)
             if type == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
-            let packet = isControl ? controlPackets.removeFirst() : videoPackets.removeFirst()
+            let packet: Data
+            if isControl {
+                packet = controlPackets.removeFirst()
+            } else {
+                packet = videoPackets[videoPacketIndex]
+                videoPacketIndex += 1
+                if videoPacketIndex == videoPackets.count {
+                    videoPackets.removeAll()
+                    videoPacketIndex = 0
+                }
+            }
             waitingVideoWrite = type == .withResponse
             peripheral.writeValue(packet, for: characteristic, type: type)
-            if !isControl { videoBytesSent += packet.count }
+            if !isControl { enqueuedBytes += packet.count }
             if waitingVideoWrite { return }
         }
     }

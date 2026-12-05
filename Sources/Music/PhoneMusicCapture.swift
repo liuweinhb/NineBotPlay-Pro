@@ -6,6 +6,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     case local = "本地音频"
     case appleMusic = "Apple Music"
     case systemAudio = "系统音频听写"
+    case carPlay = "CarPlay 歌词"
 
     var id: Self { self }
 }
@@ -25,6 +26,12 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     @Published private(set) var lyricsStatus = ""
     @Published private(set) var lyricsImportError = ""
     @Published private(set) var authorization: MPMediaLibraryAuthorizationStatus = .notDetermined
+    @Published var carPlayTitleIsLyric: Bool {
+        didSet {
+            defaults.set(carPlayTitleIsLyric, forKey: "music.carPlayTitleIsLyric")
+            if source == .carPlay { refreshCarPlay() }
+        }
+    }
     @Published var usesOnlineLyrics: Bool {
         didSet {
             defaults.set(usesOnlineLyrics, forKey: "music.onlineLyrics")
@@ -36,6 +43,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     private var timer: Timer?
     private var selected = false
     private var appleTrack: AppleTrack?
+    private var carPlayTrack: CarPlayMusicInfo?
     private var manualLyrics: (track: String, timeline: LyricTimeline)?
     private var lyricTask: Task<Void, Never>?
     private var lyricQuery: OnlineLyrics.Track?
@@ -51,6 +59,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         usesOnlineLyrics = defaults.bool(forKey: "music.onlineLyrics")
+        carPlayTitleIsLyric = defaults.object(forKey: "music.carPlayTitleIsLyric") as? Bool ?? true
         let key = "music.captureSource"
         let saved = defaults.string(forKey: key)
         if saved == "CarPlay 正在播放" {
@@ -68,6 +77,11 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         self.selected = selected
         updateAuthorizationIfNeeded()
         refresh()
+    }
+
+    func receiveCarPlayMusic(_ state: CarPlayMusicInfo?) {
+        carPlayTrack = state
+        if source == .carPlay { refresh() }
     }
 
     private func updateAuthorizationIfNeeded() {
@@ -93,7 +107,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     }
 
     private func refresh() {
-        let observing = selected && source == .appleMusic
+        let observing = (selected && source == .appleMusic) || (source == .carPlay && carPlayTrack != nil)
         if observing && timer == nil {
             let newTimer = Timer(timeInterval: 0.30, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
@@ -104,6 +118,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
             timer?.invalidate()
             timer = nil
         }
+        if source == .carPlay { refreshCarPlay(); return }
         guard observing else { setLyricQuery(nil); return }
 
         guard authorization == .authorized else { publish(MusicSnapshot()); return }
@@ -151,6 +166,27 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         publish(next)
         let status = onlineLyrics != nil ? "已匹配 LRCLIB 同步歌词" : timeline != nil ? "已同步歌词"
             : lyricTask != nil ? "正在查找同步歌词" : plainLyrics.isEmpty ? "这首歌暂无同步歌词" : "已读取静态歌词"
+        if lyricsStatus != status { lyricsStatus = status }
+    }
+
+    private func refreshCarPlay() {
+        setLyricQuery(nil)
+        guard let info = carPlayTrack, !info.title.isEmpty || !info.artist.isEmpty else {
+            publish(MusicSnapshot())
+            if !lyricsStatus.isEmpty { lyricsStatus = "" }
+            return
+        }
+        let title = carPlayTitleIsLyric && !info.artist.isEmpty ? info.artist : info.title
+        let artist = carPlayTitleIsLyric ? "" : info.artist
+        let displayedTitle = title.isEmpty ? "CarPlay 音乐" : title
+        let line = carPlayTitleIsLyric && info.title != title ? info.title : ""
+        let snapshot = MusicSnapshot(title: displayedTitle, artist: artist, cover: info.artwork,
+                                     origin: info.album.isEmpty ? info.app : info.album,
+                                     externalID: "carPlay-" + displayedTitle,
+                                     current: line, second: seconds(info.position(at: ProcessInfo.processInfo.systemUptime)),
+                                     duration: seconds(info.duration), playing: info.playing)
+        publish(snapshot)
+        let status = line.isEmpty ? "已接收 CarPlay 曲目信息" : "正在接收滚动歌词"
         if lyricsStatus != status { lyricsStatus = status }
     }
 

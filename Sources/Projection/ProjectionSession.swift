@@ -16,11 +16,13 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     @Published private(set) var frames = 0
     @Published private(set) var dropped = 0
     @Published private(set) var encodeMilliseconds = 0
+    @Published private(set) var targetFPS = 10
+    @Published private(set) var outgoingFPS = 0.0
     let connection = NinebotVehicleConnection()
     @Published var source: ProjectionSource = .dashboard {
         didSet {
             guard oldValue != source else { return }
-            if source != .carPlay { stopCarPlay() }
+            if source != .carPlay && !isLocalCarPlayRunning { stopCarPlay() }
             resetPicture()
         }
     }
@@ -32,8 +34,13 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     @Published private(set) var hasCarPlayFrame = false
     private(set) var phoneFrames = CarPlayFrameStore()
     var outputQuality: ProjectionQuality = .compatible
+    var frameRate: ProjectionFrameRate = .automatic
     var musicSnapshot = MusicSnapshot()
     var musicTheme: MusicTheme = .lyrics
+    var carPlayMusicRequested = false
+    @Published private(set) var carPlayMusic: CarPlayMusicInfo?
+    @Published private(set) var carPlayMusicEnabled = false
+    var carPlayAvailable: Bool { isLocalCarPlayRunning || hasCarPlayFrame }
     var reservedTop = SmallDisplay.defaultReservedTop {
         didSet { if oldValue != reservedTop { resetPicture() } }
     }
@@ -64,7 +71,11 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     private var lastReply = Date.distantPast
     private var heartbeatIndex: UInt32 = 0
     private var pendingHeartbeats: [UInt32] = []
-    private var frameIndex: UInt32 = 0
+    private var framePacing = ProjectionFramePacing()
+    private var timestamp: UInt32 = 0
+    private var lastFrameSent: TimeInterval?
+    private var encoderNeedsRestart = false
+    private var fellBackToCompatibility = false
 
     var hasProjectionPicture: Bool {
         switch source {
@@ -81,6 +92,12 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
 
     func beginLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data? = nil,
                            vehicleIconLabel: String = CarPlayVehicleIcon.defaultLabel) {
+        startLocalCarPlay(ssid: ssid, password: password, channel: channel, vehicleIcon: vehicleIcon,
+                          vehicleIconLabel: vehicleIconLabel, music: carPlayMusicRequested)
+    }
+
+    private func startLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data?,
+                                   vehicleIconLabel: String, music: Bool) {
         stopCarPlay()
         guard let address = ReceiverConfiguration.wifiIPv4Address() else {
             carPlayStatus = "请先将 iPhone 连到 Wi-Fi，再启动本机 CarPlay"
@@ -94,6 +111,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             let keys = try AirPlayCredentials()
             let local = LocalCarPlayReceiver(frames: phoneFrames)
             let probe = SameDeviceProbe()
+            probe.wantsMusic = music
             source = .carPlay
             localCarPlay = local
             localCarPlayProbe = probe
@@ -101,7 +119,12 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             localStartup = Date()
             lastWiFiCheck = .distantPast
             isLocalCarPlayRunning = true
+            carPlayMusicEnabled = music
             carPlayStatus = "正在通过 Wi-Fi 启动本机 CarPlay"
+            probe.onMusic = { [weak self, weak probe] update in
+                guard let self, let probe, self.localCarPlayProbe === probe else { return }
+                self.carPlayMusic = update
+            }
             local.onReady = { [weak self, weak local, weak probe] port in
                 guard let self, let local, let probe, self.localCarPlay === local else { return }
                 var active = config
@@ -114,7 +137,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             }
             local.onFailure = { [weak self, weak local] message in
                 guard let self, let local, self.localCarPlay === local else { return }
-                self.stopCarPlay(message: message)
+                self.finishLocalCarPlay(message: message)
             }
             probe.onStage = { [weak self, weak probe] message in
                 guard let self, let probe, self.localCarPlayProbe === probe else { return }
@@ -122,7 +145,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             }
             probe.onFinished = { [weak self, weak probe] message in
                 guard let self, let probe, self.localCarPlayProbe === probe else { return }
-                self.stopCarPlay(message: message)
+                self.finishLocalCarPlay(message: message)
             }
             local.start(config: config, identity: identity, keys: keys)
             startCarPlayUpdates()
@@ -130,6 +153,15 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             carPlayStatus = error.localizedDescription
         } catch {
             carPlayStatus = "请检查 Wi-Fi 名称、密码、信道及本机钥匙串权限"
+        }
+    }
+
+    private func finishLocalCarPlay(message: String) {
+        if carPlayMusicEnabled, localStartup != nil, let config = localCarPlayConfig {
+            startLocalCarPlay(ssid: config.ssid, password: config.password, channel: config.wifiChannel,
+                              vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: false)
+        } else {
+            stopCarPlay(message: message)
         }
     }
 
@@ -166,6 +198,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         localCarPlayConfig = nil
         localStartup = nil
         isLocalCarPlayRunning = false
+        if carPlayMusicEnabled { carPlayMusicEnabled = false }
+        if carPlayMusic != nil { carPlayMusic = nil }
         carPlayFeed?.stop()
         carPlayFeed = nil
         carPlayTimer?.invalidate()
@@ -190,9 +224,10 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             image = localCarPlay.lastFrame()
             if image != nil {
                 localStartup = nil
+                localCarPlayProbe?.videoDidStart()
                 if carPlayStatus != "本机 CarPlay 已出画" { carPlayStatus = "本机 CarPlay 已出画" }
             } else if let localStartup, now.timeIntervalSince(localStartup) > 55 {
-                stopCarPlay(message: "CarPlay 启动超时，请检查 Wi-Fi、配件认证和系统授权")
+                finishLocalCarPlay(message: "CarPlay 启动超时，请检查 Wi-Fi、配件认证和系统授权")
                 return
             } else if latestCarPlayImage != nil {
                 carPlayStatus = "正在等待 CarPlay 恢复画面"
@@ -278,17 +313,21 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
 
     func start() {
         guard canStartProjection else { return }
-        encoder = NRMPEGEncoder(fps: 10, bitRate: outputQuality.bitRate)
+        encoder = NRMPEGEncoder(fps: Int32(frameRate.ceiling), bitRate: outputQuality.bitRate)
         guard encoder != nil else { status = "MPEG-2 编码器初始化失败"; return }
         epoch = UUID(); started = Date(); channelStarted = nil
         lastTick = Date(); encoding = false; resetPicture()
         frames = 0; dropped = 0; receiverResponded = false
+        framePacing = ProjectionFramePacing(at: ProcessInfo.processInfo.systemUptime, ceiling: frameRate.ceiling)
+        targetFPS = 10; outgoingFPS = 0
+        timestamp = 0; lastFrameSent = nil
+        encoderNeedsRestart = false; fellBackToCompatibility = false
         pendingHeartbeats = []; packetizer = SmallScreenPacketizer()
         lastReply = .distantPast; lastHeartbeat = .distantPast
         isRunning = true; status = "正在连接车辆"
         connection.onVideoFeedback = { [weak self] data in self?.receive(data) }
         connection.startProjection()
-        timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+        timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         if let timer { RunLoop.main.add(timer, forMode: .common) }
@@ -302,22 +341,32 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         guard isRunning, let feedback = SmallScreenPacketizer.feedback(data) else { return }
         if feedback.subtype == 5, let value = feedback.values.first, pendingHeartbeats.contains(value) {
             pendingHeartbeats.removeAll { $0 == value }; lastReply = Date(); receiverResponded = true
-        } else if feedback.subtype == 1 {
+        } else if feedback.subtype == 1 || feedback.subtype == 2 || feedback.subtype == 3 {
+            if encoderNeedsRestart { return }
+            if !fellBackToCompatibility && targetFPS > 10 {
+                fellBackToCompatibility = true
+                encoderNeedsRestart = true
+                framePacing.returnToCompatibility(at: ProcessInfo.processInfo.systemUptime)
+                targetFPS = 10
+                status = "仪表请求降速，正在恢复兼容帧率"
+                return
+            }
             // Receiver lost state; stop rather than continue a broken prediction chain.
-            stop("仪表报告丢帧，请重新开始以恢复关键帧")
-        } else if feedback.subtype == 2 || feedback.subtype == 3 {
-            stop("仪表请求调整编码参数，已停止。请导出连接诊断以继续适配。")
+            stop(feedback.subtype == 1 ? "仪表报告丢帧，请重新开始以恢复关键帧"
+                                       : "仪表请求调整编码参数，已停止。请导出连接诊断以继续适配。")
         }
     }
     private func tick() {
         guard isRunning else { return }
         let now = Date()
+        let uptime = ProcessInfo.processInfo.systemUptime
         // After iOS suspends the app, solicit a fresh acknowledgement instead of
         // timing out on the previous heartbeat or continuing an old GOP.
         if now.timeIntervalSince(lastTick) > 7, connection.phase == .active {
             epoch = UUID()
             encoding = false
-            encoder = NRMPEGEncoder(fps: 10, bitRate: outputQuality.bitRate)
+            encoderNeedsRestart = true
+            framePacing = ProjectionFramePacing(at: uptime, ceiling: fellBackToCompatibility ? 10 : frameRate.ceiling)
             receiverResponded = false
             pendingHeartbeats.removeAll()
             channelStarted = now
@@ -326,7 +375,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         lastTick = now
         if connection.phase == .failed || connection.phase == .unavailable { stop(connection.status); return }
         guard connection.phase == .active, connection.videoChannelReady else {
-            status = connection.phase == .active ? "未发现小屏视频通道" : connection.status
+            let message = connection.phase == .active ? "未发现小屏视频通道" : connection.status
+            if status != message { status = message }
             if channelStarted != nil {
                 started = now
                 channelStarted = nil
@@ -346,13 +396,30 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         }
         let deadline = receiverResponded ? lastReply : (channelStarted ?? started)
         guard Date().timeIntervalSince(deadline) < 8 else { stop("仪表未确认小屏心跳，已停止发送；请导出诊断"); return }
-        guard receiverResponded else { status = "等待仪表心跳确认"; return }
-        guard !encoding, connection.videoQueueEmpty, let encoder else { dropped += 1; return }
+        guard receiverResponded else {
+            if status != "等待仪表心跳确认" { status = "等待仪表心跳确认" }
+            return
+        }
+        if encoderNeedsRestart {
+            guard !encoding, connection.videoQueueEmpty else { return }
+            // Drain the previous frame before starting the new encoder with a keyframe.
+            let ceiling = fellBackToCompatibility ? 10 : frameRate.ceiling
+            encoder = NRMPEGEncoder(fps: Int32(ceiling), bitRate: outputQuality.bitRate)
+            guard encoder != nil else { stop("MPEG-2 编码器初始化失败"); return }
+            encoderNeedsRestart = false
+        }
+        let ready = !encoding && connection.videoReadyForNextFrame
+        let due = framePacing.takeSlot(at: uptime, ready: ready)
+        if targetFPS != framePacing.target { targetFPS = framePacing.target }
+        if outgoingFPS != framePacing.outgoingFPS { outgoingFPS = framePacing.outgoingFPS }
+        guard due else { return }
+        guard ready, let encoder else { dropped += 1; return }
         if source == .dashboard {
             connection.pollDashboard(fields: Set([configuration.primary] + configuration.secondary), now: now)
         }
         guard let image = outputFrame(now: now) else {
-            status = source == .carPlay ? carPlayStatus : "请先准备投屏画面"
+            let message = source == .carPlay ? carPlayStatus : "请先准备投屏画面"
+            if status != message { status = message }
             return
         }
         encoding = true; let generation = epoch
@@ -364,14 +431,21 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
                 Task { @MainActor in
                     guard let self, self.epoch == generation, self.isRunning else { return }
                     self.encoding = false; self.encodeMilliseconds = duration
-                    guard !data.isEmpty else { return }
-                    self.frameIndex &+= 1
-                    let packets = self.packetizer.packets(frame: data, timestamp: self.frameIndex * 100,
+                    guard !data.isEmpty, !self.encoderNeedsRestart else { return }
+                    let sentAt = ProcessInfo.processInfo.systemUptime
+                    let delta = self.lastFrameSent.map { max(1, min(60_000, Int(((sentAt - $0) * 1_000).rounded()))) } ?? 100
+                    self.timestamp &+= UInt32(delta)
+                    self.lastFrameSent = sentAt
+                    let packets = self.packetizer.packets(frame: data, timestamp: self.timestamp,
                         keyframe: keyframe.boolValue, mtu: self.connection.videoMTU)
                     guard !packets.isEmpty, self.connection.queueVideo(packets) else {
                         self.stop("视频分包或发送队列异常"); return
                     }
-                    self.frames += 1; self.status = "正在发送 · 请以仪表实际画面为准"
+                    self.framePacing.sentFrame(milliseconds: duration)
+                    self.frames += 1
+                    if self.status != "正在发送 · 请以仪表实际画面为准" {
+                        self.status = "正在发送 · 请以仪表实际画面为准"
+                    }
                 }
             } catch {
                 Task { @MainActor in
@@ -382,10 +456,11 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         }
     }
     var diagnostics: String {
-        "NineBotPlay Pro 0.6.0 / iOS \(UIDevice.current.systemVersion)\n" +
+        "NineBotPlay Pro \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-") / iOS \(UIDevice.current.systemVersion)\n" +
         "MZ MIX 2024 / dashboard 1.5.6 (user supplied)\n" +
         "session=\(status)\nBLE=\(connection.phase.rawValue)\n" +
         "MTU=\(connection.videoMTU) bytes=\(connection.videoBytesSent) frames=\(frames) skipped=\(dropped)\n" +
+        "BLE target=\(targetFPS) FPS, submitted=\(String(format: "%.1f", outgoingFPS)) FPS\n" +
         "GATT=\(connection.discoveredVideoCharacteristics.joined(separator: "; "))\n" +
         connection.debugLogs.joined(separator: "\n")
     }

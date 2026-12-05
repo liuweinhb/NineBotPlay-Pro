@@ -7,6 +7,7 @@
     AVPacket *_packet;
     struct SwsContext *_sws;
     uint8_t *_rgba;
+    CGContextRef _context;
     int64_t _pts;
 }
 - (instancetype)initWithFPS:(int)fps bitRate:(int)bitRate {
@@ -30,16 +31,18 @@
     _sws = sws_getContext(240,320,AV_PIX_FMT_RGBA,240,320,AV_PIX_FMT_YUV420P,SWS_BICUBIC | SWS_ACCURATE_RND,NULL,NULL,NULL);
     _rgba = calloc(240 * 320, 4);
     if (!_sws || !_rgba) return nil;
+    CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
+    _context = CGBitmapContextCreate(_rgba, 240, 320, 8, 240 * 4, color,
+                                      kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    CGColorSpaceRelease(color);
+    if (!_context) return nil;
+    CGContextSetInterpolationQuality(_context, kCGInterpolationHigh);
+    CGContextSetBlendMode(_context, kCGBlendModeCopy);
     return self;
 }
 - (NSData *)encodeImage:(CGImageRef)image keyframe:(BOOL *)keyframe error:(NSError **)error {
     if (keyframe) *keyframe = NO;
-    CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(_rgba,240,320,8,240*4,color,kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    CGColorSpaceRelease(color);
-    if (!context) return nil;
-    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
-    CGContextDrawImage(context,CGRectMake(0,0,240,320),image); CGContextRelease(context);
+    CGContextDrawImage(_context, CGRectMake(0, 0, 240, 320), image);
     int ret = av_frame_make_writable(_frame);
     if (ret >= 0) {
         const uint8_t *planes[] = {_rgba}; int strides[] = {240*4};
@@ -59,6 +62,8 @@
 }
 - (void)dealloc {
     if (_sws) sws_freeContext(_sws);
-    av_packet_free(&_packet); av_frame_free(&_frame); avcodec_free_context(&_codec); free(_rgba);
+    av_packet_free(&_packet); av_frame_free(&_frame); avcodec_free_context(&_codec);
+    if (_context) CGContextRelease(_context);
+    free(_rgba);
 }
 @end

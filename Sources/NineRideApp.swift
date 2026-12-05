@@ -17,10 +17,11 @@ struct HomeView: View {
         switch phoneMusic.source {
         case .local: return music.snapshot
         case .systemAudio: return systemAudio.snapshot
-        case .appleMusic: return phoneMusic.snapshot
+        case .appleMusic, .carPlay: return phoneMusic.snapshot
         }
     }
     @AppStorage("projection.quality") private var projectionQuality: ProjectionQuality = .compatible
+    @AppStorage("projection.frameRate") private var projectionFrameRate: ProjectionFrameRate = .automatic
     @State private var showMusic = false
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
     @AppStorage("display.backgroundRide") private var backgroundRide = true
@@ -43,8 +44,10 @@ struct HomeView: View {
             session.configuration = settings.configuration
             session.reservedTop = reservedTop
             session.outputQuality = projectionQuality
+            session.frameRate = projectionFrameRate
             session.musicTheme = music.theme
             session.musicSnapshot = currentMusic
+            session.carPlayMusicRequested = phoneMusic.source == .carPlay
             phoneMusic.observeWhileSelected(session.source == .music)
             if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
             #if DEBUG
@@ -58,10 +61,12 @@ struct HomeView: View {
         }
         .onReceive(music.$snapshot) { if phoneMusic.source == .local { session.musicSnapshot = $0 } }
         .onReceive(phoneMusic.$snapshot) {
-            if phoneMusic.source == .appleMusic { session.musicSnapshot = $0 }
+            if phoneMusic.source == .appleMusic || phoneMusic.source == .carPlay { session.musicSnapshot = $0 }
         }
+        .onReceive(session.$carPlayMusic) { phoneMusic.receiveCarPlayMusic($0) }
         .onChange(of: phoneMusic.source) { _, value in
             if value != .systemAudio { systemAudio.stop() }
+            session.carPlayMusicRequested = value == .carPlay
             session.musicSnapshot = currentMusic
         }
         .onChange(of: systemAudio.line) { _, _ in
@@ -72,6 +77,7 @@ struct HomeView: View {
         }
         .onChange(of: music.theme) { _, value in session.musicTheme = value }
         .onChange(of: projectionQuality) { _, value in session.outputQuality = value }
+        .onChange(of: projectionFrameRate) { _, value in session.frameRate = value }
         .onChange(of: reservedTop) { _, value in session.reservedTop = value }
         .onChange(of: backgroundRide) { _, _ in updateLocation() }
         .onChange(of: session.source) { _, value in
@@ -105,7 +111,8 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showMusic) {
-            MusicSettingsView(music: music, phone: phoneMusic, systemAudio: systemAudio)
+            MusicSettingsView(music: music, phone: phoneMusic, systemAudio: systemAudio,
+                              carPlayMusicEnabled: session.carPlayMusicEnabled)
         }
         .sheet(isPresented: $showInfo) { info }
         .alert("清零本次骑行？", isPresented: $showReset) {
@@ -244,7 +251,7 @@ struct HomeView: View {
                 Text("主题").tag(ProjectionSource.dashboard)
                 Text("照片").tag(ProjectionSource.photo)
                 Text("音乐").tag(ProjectionSource.music)
-                if session.source == .carPlay { Text("CarPlay").tag(ProjectionSource.carPlay) }
+                if session.source == .carPlay || session.carPlayAvailable { Text("CarPlay").tag(ProjectionSource.carPlay) }
             }.pickerStyle(.segmented)
             if session.source == .dashboard {
                 DialView(configuration: settings.configuration, snapshot: preview, reservedTop: reservedTop)
@@ -275,7 +282,8 @@ struct HomeView: View {
                 }.buttonStyle(.borderedProminent)
             } else if session.source == .music {
                 MusicDial(theme: music.theme,
-                          music: currentMusic.hasTrack || phoneMusic.source == .systemAudio ? currentMusic : .sample,
+                          music: currentMusic.hasTrack || phoneMusic.source == .systemAudio || phoneMusic.source == .carPlay
+                              ? currentMusic : .sample,
                           reservedTop: reservedTop, accent: settings.configuration.accent.color)
                     .clipShape(.rect(cornerRadius: 14))
                 Button { showMusic = true } label: {

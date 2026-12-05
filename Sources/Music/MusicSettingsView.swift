@@ -6,6 +6,7 @@ struct MusicSettingsView: View {
     @ObservedObject var music: MusicLibrary
     @ObservedObject var phone: PhoneMusicCapture
     @ObservedObject var systemAudio: SystemAudioLyrics
+    let carPlayMusicEnabled: Bool
     @AppStorage("music.systemAudioLanguage") private var systemAudioLanguage = "zh-CN"
     @Environment(\.dismiss) private var dismiss
     private enum ImportKind { case audio, lyrics }
@@ -36,6 +37,12 @@ struct MusicSettingsView: View {
                         Text("授权后跟随 Apple Music 切歌和进度。歌词显示取决于该曲目提供的数据。")
                     case .systemAudio:
                         Text("经系统共享许可获取其他 App 的音频，在本机听写。受保护的音频可能无法采集，演唱听写可能有误。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    case .carPlay:
+                        Toggle("歌名栏显示滚动歌词", isOn: $phone.carPlayTitleIsLyric)
+                        Text(carPlayMusicEnabled
+                             ? "可在 CarPlay 页切换车机画面和歌词。打开滚动歌词时使用歌手栏作曲名。"
+                             : "先选择此来源，再启动本机 CarPlay。已启动的会话请重连以接收歌词和封面。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if phone.source == .appleMusic {
@@ -127,8 +134,10 @@ struct MusicSettingsView: View {
             } else {
                 Text("等待播放信息").foregroundStyle(.secondary)
             }
-            Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { beginImport(.lyrics) }
-                .disabled(phone.source == .local ? !music.snapshot.hasTrack || music.loading : !phone.snapshot.hasTrack)
+            if phone.source != .carPlay {
+                Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { beginImport(.lyrics) }
+                    .disabled(phone.source == .local ? !music.snapshot.hasTrack || music.loading : !phone.snapshot.hasTrack)
+            }
         }
     }
 
