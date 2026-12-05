@@ -6,7 +6,6 @@ struct MusicSettingsView: View {
     @ObservedObject var music: MusicLibrary
     @ObservedObject var phone: PhoneMusicCapture
     @ObservedObject var systemAudio: SystemAudioLyrics
-    let carPlayRunning: Bool
     @AppStorage("music.systemAudioLanguage") private var systemAudioLanguage = "zh-CN"
     @Environment(\.dismiss) private var dismiss
     private enum ImportKind { case audio, lyrics }
@@ -37,15 +36,11 @@ struct MusicSettingsView: View {
                             Text("请在 iPhone 设置中允许此 App 访问媒体与 Apple Music。")
                         }
                         Text("授权后跟随 Apple Music 切歌和进度。歌词显示取决于该曲目提供的数据。")
-                    case .carPlay:
-                        Text(carPlayRunning
-                             ? "读取本机 CarPlay 会话发布的播放信息。若在启动会话后才切换到此来源，请重启本机 CarPlay。"
-                             : "选好此来源后，到 CarPlay 页启动本机会话。网易云、QQ 音乐等需启用 CarPlay 播放并发布曲目信息。")
                     case .systemAudio:
                         Text("经系统共享许可获取其他 App 的音频，在本机听写。受保护的音频可能无法采集，演唱听写可能有误。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
-                    if phone.source == .appleMusic || phone.source == .carPlay {
+                    if phone.source == .appleMusic {
                         Toggle("联网匹配同步歌词", isOn: $phone.usesOnlineLyrics)
                         Text("打开后会把曲名、歌手、专辑和时长发送给 LRCLIB 查询。")
                             .font(.footnote).foregroundStyle(.secondary)

@@ -5,7 +5,6 @@ import UIKit
 enum MusicCaptureSource: String, CaseIterable, Identifiable {
     case local = "本地音频"
     case appleMusic = "Apple Music"
-    case carPlay = "CarPlay 正在播放"
     case systemAudio = "系统音频听写"
 
     var id: Self { self }
@@ -14,7 +13,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
 @MainActor final class PhoneMusicCapture: ObservableObject {
     @Published var source: MusicCaptureSource {
         didSet {
-            UserDefaults.standard.set(source.rawValue, forKey: "music.captureSource")
+            defaults.set(source.rawValue, forKey: "music.captureSource")
             manualLyrics = nil
             appleTrack = nil
             snapshot = MusicSnapshot()
@@ -26,16 +25,16 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     @Published private(set) var lyricsStatus = ""
     @Published private(set) var lyricsImportError = ""
     @Published private(set) var authorization: MPMediaLibraryAuthorizationStatus = .notDetermined
-    @Published var usesOnlineLyrics = UserDefaults.standard.bool(forKey: "music.onlineLyrics") {
+    @Published var usesOnlineLyrics: Bool {
         didSet {
-            UserDefaults.standard.set(usesOnlineLyrics, forKey: "music.onlineLyrics")
+            defaults.set(usesOnlineLyrics, forKey: "music.onlineLyrics")
             refresh()
         }
     }
 
+    private let defaults: UserDefaults
     private var timer: Timer?
     private var selected = false
-    private var accessory: CarPlayNowPlaying?
     private var appleTrack: AppleTrack?
     private var manualLyrics: (track: String, timeline: LyricTimeline)?
     private var lyricTask: Task<Void, Never>?
@@ -49,8 +48,17 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         let staticLyrics: String
     }
 
-    init() {
-        source = MusicCaptureSource(rawValue: UserDefaults.standard.string(forKey: "music.captureSource") ?? "") ?? .local
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        usesOnlineLyrics = defaults.bool(forKey: "music.onlineLyrics")
+        let key = "music.captureSource"
+        let saved = defaults.string(forKey: key)
+        if saved == "CarPlay 正在播放" {
+            source = .local
+            defaults.set(MusicCaptureSource.local.rawValue, forKey: key)
+        } else {
+            source = MusicCaptureSource(rawValue: saved ?? "") ?? .local
+        }
     }
 
     deinit { timer?.invalidate(); lyricTask?.cancel() }
@@ -72,11 +80,6 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         refresh()
     }
 
-    func receiveAccessoryMusic(_ update: CarPlayNowPlaying?) {
-        accessory = update
-        if selected && source == .carPlay { refresh() }
-    }
-
     func importLyrics(_ url: URL) {
         let key = snapshot.trackIdentity
         guard snapshot.hasTrack else { return }
@@ -89,7 +92,7 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
     }
 
     private func refresh() {
-        let observing = selected && (source == .appleMusic || source == .carPlay)
+        let observing = selected && source == .appleMusic
         if observing && timer == nil {
             let newTimer = Timer(timeInterval: 0.30, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refresh() }
@@ -102,49 +105,31 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
         }
         guard observing else { setLyricQuery(nil); return }
 
-        let now = ProcessInfo.processInfo.systemUptime
-        let time: Double
-        var next: MusicSnapshot
-        var nativeLyrics: LyricTimeline?
-        var plainLyrics = ""
-        var album = ""
-        switch source {
-        case .local, .systemAudio: return
-        case .appleMusic:
-            guard authorization == .authorized else { publish(MusicSnapshot()); return }
-            let player = MPMusicPlayerController.systemMusicPlayer
-            guard let item = player.nowPlayingItem, let title = item.title, !title.isEmpty else {
-                appleTrack = nil
-                publish(MusicSnapshot())
-                return
-            }
-            let key = [String(item.persistentID), item.playbackStoreID, title, item.artist ?? "", item.albumTitle ?? ""]
-                .joined(separator: "\u{1f}")
-            if appleTrack?.key != key {
-                let lyrics = String((item.lyrics ?? "").prefix(32_768))
-                let timeline = LyricTimeline(lyrics)
-                let plain = timeline.cues.isEmpty
-                    ? lyrics.split(whereSeparator: \.isNewline).prefix(2).joined(separator: "\n")
-                    : ""
-                appleTrack = AppleTrack(key: key, cover: item.artwork?.image(at: CGSize(width: 256, height: 256)),
-                                        lyrics: timeline.cues.isEmpty ? nil : timeline, staticLyrics: String(plain.prefix(72)))
-            }
-            nativeLyrics = appleTrack?.lyrics
-            plainLyrics = appleTrack?.staticLyrics ?? ""
-            album = item.albumTitle ?? ""
-            next = MusicSnapshot(title: title, artist: item.artist ?? "", cover: appleTrack?.cover,
-                                 origin: item.albumTitle ?? "Apple Music", externalID: key,
-                                 duration: seconds(item.playbackDuration), playing: player.playbackState == .playing)
-            time = player.currentPlaybackTime
-        case .carPlay:
-            guard let accessory, !accessory.title.isEmpty else { publish(MusicSnapshot()); return }
-            album = accessory.album
-            next = MusicSnapshot(title: accessory.title, artist: accessory.artist,
-                                 origin: accessory.app.isEmpty ? accessory.album : accessory.app,
-                                 externalID: accessory.trackIdentity,
-                                 duration: seconds(accessory.duration), playing: accessory.playing)
-            time = accessory.position(at: now)
+        guard authorization == .authorized else { publish(MusicSnapshot()); return }
+        let player = MPMusicPlayerController.systemMusicPlayer
+        guard let item = player.nowPlayingItem, let title = item.title, !title.isEmpty else {
+            appleTrack = nil
+            publish(MusicSnapshot())
+            return
         }
+        let key = [String(item.persistentID), item.playbackStoreID, title, item.artist ?? "", item.albumTitle ?? ""]
+            .joined(separator: "\u{1f}")
+        if appleTrack?.key != key {
+            let lyrics = String((item.lyrics ?? "").prefix(32_768))
+            let timeline = LyricTimeline(lyrics)
+            let plain = timeline.cues.isEmpty
+                ? lyrics.split(whereSeparator: \.isNewline).prefix(2).joined(separator: "\n")
+                : ""
+            appleTrack = AppleTrack(key: key, cover: item.artwork?.image(at: CGSize(width: 256, height: 256)),
+                                    lyrics: timeline.cues.isEmpty ? nil : timeline, staticLyrics: String(plain.prefix(72)))
+        }
+        let nativeLyrics = appleTrack?.lyrics
+        let plainLyrics = appleTrack?.staticLyrics ?? ""
+        let album = item.albumTitle ?? ""
+        var next = MusicSnapshot(title: title, artist: item.artist ?? "", cover: appleTrack?.cover,
+                                 origin: album.isEmpty ? "Apple Music" : album, externalID: key,
+                                 duration: seconds(item.playbackDuration), playing: player.playbackState == .playing)
+        let time = player.currentPlaybackTime
         if snapshot.trackIdentity != next.trackIdentity { lyricsImportError = "" }
         if manualLyrics?.track != next.trackIdentity { manualLyrics = nil }
         if usesOnlineLyrics, manualLyrics == nil, nativeLyrics == nil, !next.artist.isEmpty, next.duration > 0 {

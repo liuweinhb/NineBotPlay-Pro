@@ -17,7 +17,7 @@ struct HomeView: View {
         switch phoneMusic.source {
         case .local: return music.snapshot
         case .systemAudio: return systemAudio.snapshot
-        case .appleMusic, .carPlay: return phoneMusic.snapshot
+        case .appleMusic: return phoneMusic.snapshot
         }
     }
     @AppStorage("projection.quality") private var projectionQuality: ProjectionQuality = .compatible
@@ -45,7 +45,6 @@ struct HomeView: View {
             session.outputQuality = projectionQuality
             session.musicTheme = music.theme
             session.musicSnapshot = currentMusic
-            session.capturesCarPlayMusic = phoneMusic.source == .carPlay
             phoneMusic.observeWhileSelected(session.source == .music)
             if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
             #if DEBUG
@@ -59,12 +58,10 @@ struct HomeView: View {
         }
         .onReceive(music.$snapshot) { if phoneMusic.source == .local { session.musicSnapshot = $0 } }
         .onReceive(phoneMusic.$snapshot) {
-            if phoneMusic.source == .appleMusic || phoneMusic.source == .carPlay { session.musicSnapshot = $0 }
+            if phoneMusic.source == .appleMusic { session.musicSnapshot = $0 }
         }
-        .onReceive(session.$accessoryMusic) { phoneMusic.receiveAccessoryMusic($0) }
         .onChange(of: phoneMusic.source) { _, value in
             if value != .systemAudio { systemAudio.stop() }
-            session.capturesCarPlayMusic = value == .carPlay
             session.musicSnapshot = currentMusic
         }
         .onChange(of: systemAudio.line) { _, _ in
@@ -108,8 +105,7 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showMusic) {
-            MusicSettingsView(music: music, phone: phoneMusic, systemAudio: systemAudio,
-                              carPlayRunning: session.isLocalCarPlayRunning)
+            MusicSettingsView(music: music, phone: phoneMusic, systemAudio: systemAudio)
         }
         .sheet(isPresented: $showInfo) { info }
         .alert("清零本次骑行？", isPresented: $showReset) {

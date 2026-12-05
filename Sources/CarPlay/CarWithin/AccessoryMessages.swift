@@ -21,19 +21,12 @@ public enum AccessoryMessages {
     private static func group(_ id: UInt16, _ values: [IAP2Parameter]) throws -> IAP2Parameter {
         IAP2Parameter(id: id, value: try values.reduce(into: Data()) { $0.append(try $1.encoded()) })
     }
-    public static func identification(name: String, deviceID: String, musicMetadata: Bool = false) throws -> IAP2Message {
+    public static func identification(name: String, deviceID: String) throws -> IAP2Message {
         let mac = deviceID.split(separator: ":").compactMap { UInt8($0, radix: 16) }
         guard mac.count == 6 else { throw ProtocolError.malformed("accessory device ID") }
-        func messageIDs(_ ids: [UInt16]) -> Data {
-            var data = Data()
-            for id in ids { data.putBE16(id) }
-            return data
-        }
-        let outgoing: [UInt16] = musicMetadata ? [0x4301, CarPlayNowPlaying.startID, CarPlayNowPlaying.stopID] : [0x4301]
-        let incoming: [UInt16] = musicMetadata ? [0x4300, CarPlayNowPlaying.updateID] : [0x4300]
         var fields = [string(0, name), string(1, "CP-Receiver-1"), string(2, "OEM"), string(3, "SN000001"),
             string(4, "1.0.0"), string(5, "1.0.0"),
-            IAP2Parameter(id: 6, value: messageIDs(outgoing)), IAP2Parameter(id: 7, value: messageIDs(incoming)),
+            IAP2Parameter(id: 6, value: Data([0x43, 1])), IAP2Parameter(id: 7, value: Data([0x43, 0])),
             IAP2Parameter(id: 8, value: Data([0])), IAP2Parameter(id: 9, value: Data([0, 0])),
             string(12, "en"), string(13, "en")]
         fields.append(try group(16, [IAP2Parameter(id: 0, value: Data([0, 1])), string(1, "USBHost"),

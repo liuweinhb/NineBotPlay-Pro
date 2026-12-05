@@ -36,12 +36,13 @@
 
 ## 手机正在播放
 
+旧版的「CarPlay 正在播放」已移除。此前选择此来源的设置会恢复为本地音频。CarPlay 投屏独立启动。
+
 - **系统音频听写（iOS 27，实验）** · 选择「系统音频听写」并启动，在系统弹窗允许全屏共享后，在播放器播放并返回本 App 查看听写预览。音频仅在本机处理，不保存屏幕或音频。受保护的音频可能无法获取，结果是语音模型对演唱内容的估计，可能和原歌词不同。在模拟器和 LiveContainer 中的系统共享能力仍受环境限制。[Apple ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-on-ios) · [Apple 本机听写](https://developer.apple.com/documentation/speech/dictationtranscriber)
 - **Apple Music** · 选择此来源并完成一次媒体资料授权，随后直接在音乐 App 播放。仪表跟随曲名、歌手、可用的封面和进度。歌曲资料提供的歌词可以显示；只有带时间戳的 LRC 才随进度滚动。参考 [Apple 的系统音乐播放器文档](https://developer.apple.com/documentation/mediaplayer/mpmusicplayercontroller/systemmusicplayer)。
-- **CarPlay 正在播放（实验）** · 先选择此来源，再从软件的 CarPlay 页启动本机会话。软件订阅已建立的配件会话发送的曲名、歌手、应用和播放信息。网易云、QQ 音乐及其他应用能否显示取决于 iPhone 在此会话中发布的数据。当前跨应用链路不接收封面文件和歌词。手动导入的 LRC 会在当前曲目跟随进度，切歌后清除。仍需用 iPhone 和仪表验证。
 - **本地音频** · 可选本地音频和封面，也可为歌曲导入 LRC。
 
-在手机播放来源下，可自行开启联网匹配同步歌词。应用把曲名、歌手、专辑和时长发送给 LRCLIB，校验匹配结果后随播放进度显示。支持手动导入 LRC 覆盖当前曲目。[LRCLIB 接口](https://lrclib.net/docs)
+在 Apple Music 来源下，可自行开启联网匹配同步歌词。应用把曲名、歌手、专辑和时长发送给 LRCLIB，校验匹配结果后随播放进度显示。支持手动导入 LRC 覆盖当前曲目。[LRCLIB 接口](https://lrclib.net/docs)
 
 九号出行 6.10.14 的静态分析确认原厂 App 有仪表「多媒体蓝牙」配对与状态处理组件。包内的 `songLyric` 字段属于微信分享对象。原厂仪表可通过自己的多媒体蓝牙链路显示播放信息。当前尚未确认这条车机链路会把歌词回传给投屏 App。[九号官方资料](https://www.segway.com/content/dam/segway-ninebot/cn/zh_cn/explore/esg/九号有限公司2024年可持续发展报告.pdf#page=41)
 
@@ -79,7 +80,6 @@ GitHub Actions 会从官方 FFmpeg n7.1.1 构建 MPEG-2 编码与 H.264/HEVC 解
 ## 参考项目
 
 - [CarWithin](https://github.com/xmz28/CarWithin) 提供了车辆连接与同机 CarPlay 接收的上游实现。
-- Now Playing 消息字段参考 [iap2-rs](https://github.com/usenocturne/iap2-rs/blob/main/src/session/now_playing.rs) 和 [Redline Digital Dash](https://dashboard-docs.redline-labs.com/design/carplay-port.html)。
 - [PlayPort](https://github.com/youcci/playport) 是部分 CarPlay 协议实现的上游，保留相应 GPL 通知。
 - [NinebotPlay](https://github.com/yanjie233/NinebotPlay) 用于仪表寄存器和兼容性研究。
 - [FFmpeg](https://github.com/FFmpeg/FFmpeg) 提供视频编解码，[BigInt](https://github.com/attaswift/BigInt) 提供协议需要的大整数运算。
