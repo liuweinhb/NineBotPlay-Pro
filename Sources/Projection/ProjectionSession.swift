@@ -20,7 +20,9 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     @Published var source: ProjectionSource = .dashboard {
         didSet {
             guard oldValue != source else { return }
-            if source != .carPlay { stopCarPlay() }
+            if source != .carPlay && !(source == .music && capturesCarPlayMusic && isLocalCarPlayRunning) {
+                stopCarPlay()
+            }
             resetPicture()
         }
     }
@@ -34,6 +36,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     var outputQuality: ProjectionQuality = .compatible
     var musicSnapshot = MusicSnapshot()
     var musicTheme: MusicTheme = .lyrics
+    var capturesCarPlayMusic = false
+    @Published private(set) var accessoryMusic: CarPlayNowPlaying?
     var reservedTop = SmallDisplay.defaultReservedTop {
         didSet { if oldValue != reservedTop { resetPicture() } }
     }
@@ -92,13 +96,18 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             let keys = try AirPlayCredentials()
             let local = LocalCarPlayReceiver(frames: phoneFrames)
             let probe = SameDeviceProbe()
-            source = .carPlay
+            probe.capturesMusic = capturesCarPlayMusic
             localCarPlay = local
             localCarPlayProbe = probe
             localCarPlayConfig = config
             localStartup = Date()
             lastWiFiCheck = .distantPast
             isLocalCarPlayRunning = true
+            source = capturesCarPlayMusic ? .music : .carPlay
+            probe.onNowPlaying = { [weak self, weak probe] update in
+                guard let self, let probe, self.localCarPlayProbe === probe else { return }
+                self.accessoryMusic = update
+            }
             carPlayStatus = "正在通过 Wi-Fi 启动本机 CarPlay"
             local.onReady = { [weak self, weak local, weak probe] port in
                 guard let self, let local, let probe, self.localCarPlay === local else { return }
@@ -164,6 +173,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         localCarPlayConfig = nil
         localStartup = nil
         isLocalCarPlayRunning = false
+        if accessoryMusic != nil { accessoryMusic = nil }
         carPlayFeed?.stop()
         carPlayFeed = nil
         carPlayTimer?.invalidate()

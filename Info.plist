@@ -18,6 +18,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>授权后读取 Apple Music 当前播放的曲名、歌手、封面和进度，用于你选择的仪表音乐主题。</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>用于显示骑行速度、方向和海拔，并在开启后台骑行时继续更新这些数据。</string>
 	<key>UIBackgroundModes</key>

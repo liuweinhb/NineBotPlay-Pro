@@ -73,6 +73,43 @@ final class ProjectionSourceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(last).width, 240)
     }
 
+    func testAccessoryMusicMergesPartialUpdatesAndResetsOnTrackChange() throws {
+        func group(_ id: UInt16, _ fields: [IAP2Parameter]) throws -> IAP2Parameter {
+            let data = try fields.reduce(into: Data()) { $0.append(try $1.encoded()) }
+            return IAP2Parameter(id: id, value: data)
+        }
+        let subscription = try CarPlayNowPlaying.subscription()
+        XCTAssertEqual(subscription.id, CarPlayNowPlaying.startID)
+        XCTAssertEqual(try IAP2Parameter.parse(subscription.parameters[0].value).map(\.id), [0, 1, 4, 12, 26])
+        let track = try group(0, [
+            .init(id: 1, value: Data("穿过晚风\0".utf8)),
+            .init(id: 12, value: Data("歌手\0".utf8)),
+            .init(id: 4, value: Data([0, 3, 13, 64]))
+        ])
+        let playing = try group(1, [
+            .init(id: 0, value: Data([1])),
+            .init(id: 1, value: Data([0, 0, 39, 16]))
+        ])
+        var state = CarPlayNowPlaying()
+        try state.apply(.init(id: CarPlayNowPlaying.updateID, parameters: [playing, track]), now: 100)
+        XCTAssertEqual(state.title, "穿过晚风")
+        XCTAssertEqual(state.artist, "歌手")
+        XCTAssertEqual(state.duration, 200)
+        XCTAssertEqual(state.position(at: 103), 13)
+        let paused = try group(1, [.init(id: 0, value: Data([2]))])
+        try state.apply(.init(id: CarPlayNowPlaying.updateID, parameters: [paused]), now: 104)
+        XCTAssertEqual(state.position(at: 106), 14)
+        XCTAssertEqual(state.title, "穿过晚风")
+        let next = try group(0, [.init(id: 1, value: Data("下一首".utf8))])
+        try state.apply(.init(id: CarPlayNowPlaying.updateID, parameters: [next]), now: 106)
+        XCTAssertEqual(state.title, "下一首")
+        XCTAssertEqual(state.artist, "")
+        XCTAssertEqual(state.position(at: 106), 0)
+        let malformed = IAP2Message(id: CarPlayNowPlaying.updateID, parameters: [.init(id: 0, value: Data([0, 0, 0, 1]))])
+        XCTAssertThrowsError(try state.apply(malformed, now: 110))
+        XCTAssertEqual(state.title, "下一首")
+    }
+
     func testLyricTimestampsOffsetsAndSeeking() {
         let timeline = LyricTimeline("""
         [ti:本地测试]

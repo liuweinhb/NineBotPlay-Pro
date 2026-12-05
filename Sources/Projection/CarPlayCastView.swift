@@ -127,9 +127,9 @@ struct CarPlayCastView: View {
             }
             if session.isRunning {
                 Button("查看车机连接", action: openConnection)
-            } else if session.canStartProjection && session.source == .carPlay {
+            } else if session.canStartProjection && (session.source == .carPlay || session.source == .music) {
                 Button { session.start() } label: {
-                    PrimaryActionLabel(title: "一键投屏到车机", icon: "play.rectangle.fill")
+                    PrimaryActionLabel(title: session.source == .music ? "一键投屏当前音乐" : "一键投屏到车机", icon: "play.rectangle.fill")
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
             } else {
                 Button("前往连接车机", action: openConnection)

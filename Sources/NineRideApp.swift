@@ -11,6 +11,8 @@ struct HomeView: View {
     @StateObject private var telemetry = RideTelemetry()
     @StateObject private var session = ProjectionSession()
     @StateObject private var music = MusicLibrary()
+    @StateObject private var phoneMusic = PhoneMusicCapture()
+    private var currentMusic: MusicSnapshot { phoneMusic.source == .local ? music.snapshot : phoneMusic.snapshot }
     @AppStorage("projection.quality") private var projectionQuality: ProjectionQuality = .compatible
     @State private var showMusic = false
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
@@ -35,7 +37,9 @@ struct HomeView: View {
             session.reservedTop = reservedTop
             session.outputQuality = projectionQuality
             session.musicTheme = music.theme
-            session.musicSnapshot = music.snapshot
+            session.musicSnapshot = currentMusic
+            session.capturesCarPlayMusic = phoneMusic.source == .carPlay
+            phoneMusic.observeWhileSelected(session.source == .music)
             if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
@@ -46,12 +50,21 @@ struct HomeView: View {
             session.configuration = config
             updateLocation()
         }
-        .onReceive(music.$snapshot) { session.musicSnapshot = $0 }
+        .onReceive(music.$snapshot) { if phoneMusic.source == .local { session.musicSnapshot = $0 } }
+        .onReceive(phoneMusic.$snapshot) { if phoneMusic.source != .local { session.musicSnapshot = $0 } }
+        .onReceive(session.$accessoryMusic) { phoneMusic.receiveAccessoryMusic($0) }
+        .onChange(of: phoneMusic.source) { _, value in
+            session.capturesCarPlayMusic = value == .carPlay
+            session.musicSnapshot = currentMusic
+        }
         .onChange(of: music.theme) { _, value in session.musicTheme = value }
         .onChange(of: projectionQuality) { _, value in session.outputQuality = value }
         .onChange(of: reservedTop) { _, value in session.reservedTop = value }
         .onChange(of: backgroundRide) { _, _ in updateLocation() }
-        .onChange(of: session.source) { _, _ in updateLocation() }
+        .onChange(of: session.source) { _, value in
+            phoneMusic.observeWhileSelected(value == .music)
+            updateLocation()
+        }
         .onChange(of: telemetry.recording) { _, _ in updateLocation() }
         .onReceive(telemetry.$snapshot) { session.snapshot = $0 }
         .onChange(of: session.isRunning) { _, running in
@@ -61,6 +74,7 @@ struct HomeView: View {
         .onChange(of: demo) { _, _ in updateLocation() }
         .onChange(of: phase) { _, value in
             if value == .background || value == .active {
+                if value == .active { phoneMusic.observeWhileSelected(session.source == .music) }
                 session.setBackground(value == .background)
                 updateLocation()
             }
@@ -76,7 +90,7 @@ struct HomeView: View {
                 session.source = .photo
             }
         }
-        .sheet(isPresented: $showMusic) { MusicSettingsView(music: music) }
+        .sheet(isPresented: $showMusic) { MusicSettingsView(music: music, phone: phoneMusic, carPlayRunning: session.isLocalCarPlayRunning) }
         .sheet(isPresented: $showInfo) { info }
         .alert("清零本次骑行？", isPresented: $showReset) {
             Button("取消", role: .cancel) {}
@@ -244,14 +258,18 @@ struct HomeView: View {
                     PrimaryActionLabel(title: "选图与裁切", icon: "crop")
                 }.buttonStyle(.borderedProminent)
             } else if session.source == .music {
-                MusicDial(theme: music.theme, music: music.snapshot.hasTrack ? music.snapshot : .sample,
+                MusicDial(theme: music.theme, music: currentMusic.hasTrack ? currentMusic : .sample,
                           reservedTop: reservedTop, accent: settings.configuration.accent.color)
                     .clipShape(.rect(cornerRadius: 14))
                 Button { showMusic = true } label: {
-                    PrimaryActionLabel(title: "歌曲、封面与歌词", icon: "music.note")
+                    PrimaryActionLabel(title: "播放来源、封面与歌词", icon: "music.note")
                 }.buttonStyle(.borderedProminent)
                  .accessibilityIdentifier("musicSettings")
-                if music.snapshot.hasTrack {
+                if phoneMusic.source != .local {
+                    Text(currentMusic.hasTrack ? phoneMusic.source.rawValue : "等待 " + phoneMusic.source.rawValue + " 播放")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if phoneMusic.source == .local && music.snapshot.hasTrack {
                     Slider(value: Binding(get: { Double(music.snapshot.second) }, set: { music.seek($0) }),
                            in: 0...Double(music.snapshot.duration))
                         .accessibilityLabel("音乐进度")

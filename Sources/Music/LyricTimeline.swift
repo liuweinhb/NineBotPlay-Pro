@@ -8,6 +8,36 @@ struct LyricTimeline: Equatable {
 
     let cues: [Cue]
 
+    static func readText(from url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        guard let data = try file.read(upToCount: 524_289), data.count <= 524_288,
+              let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else {
+            throw LyricFileError.invalidEncodingOrSize
+        }
+        return text
+    }
+
+    static func validated(_ text: String) throws -> LyricTimeline {
+        let timeline = LyricTimeline(text)
+        guard !timeline.cues.isEmpty else { throw LyricFileError.noTimestamps }
+        return timeline
+    }
+
+    static func read(from url: URL) throws -> LyricTimeline { try validated(readText(from: url)) }
+
+    private enum LyricFileError: LocalizedError {
+        case invalidEncodingOrSize, noTimestamps
+        var errorDescription: String? {
+            switch self {
+            case .invalidEncodingOrSize: return "请选择小于 512 KB 的 UTF-8 或 UTF-16 LRC 文件"
+            case .noTimestamps: return "LRC 中没有可用的时间戳歌词"
+            }
+        }
+    }
+
     init(_ source: String) {
         var offset = 0.0
         var entries: [Cue] = []

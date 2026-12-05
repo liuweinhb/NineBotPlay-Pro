@@ -4,6 +4,8 @@ import UniformTypeIdentifiers
 
 struct MusicSettingsView: View {
     @ObservedObject var music: MusicLibrary
+    @ObservedObject var phone: PhoneMusicCapture
+    let carPlayRunning: Bool
     @Environment(\.dismiss) private var dismiss
     private enum ImportKind { case audio, lyrics }
     @State private var importKind = ImportKind.audio
@@ -13,22 +15,51 @@ struct MusicSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("音乐文件") {
-                    Button("选择音频", systemImage: "music.note") { beginImport(.audio) }
-                        .disabled(music.loading)
+                Section("播放来源") {
+                    Picker("来源", selection: $phone.source) {
+                        ForEach(MusicCaptureSource.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    switch phone.source {
+                    case .local:
+                        Text("显示在本 App 中播放的音频，支持 MP3、M4A 和同步 LRC。")
+                    case .appleMusic:
+                        if phone.authorization == .notDetermined {
+                            Button("授权读取 Apple Music") { Task { await phone.requestAppleMusicAccess() } }
+                        } else if phone.authorization != .authorized {
+                            Text("请在 iPhone 设置中允许此 App 访问媒体与 Apple Music。")
+                        }
+                        Text("授权后跟随 Apple Music 切歌和进度。歌词显示取决于该曲目提供的数据。")
+                    case .carPlay:
+                        Text(carPlayRunning
+                             ? "读取本机 CarPlay 会话发布的播放信息。若在启动会话后才切换到此来源，请重启本机 CarPlay。"
+                             : "选好此来源后，到 CarPlay 页启动本机会话。网易云、QQ 音乐等需启用 CarPlay 播放并发布曲目信息。")
+                    }
+                }
+                Section(phone.source == .local ? "音乐文件" : "当前曲目") {
+                    if phone.source == .local {
+                        Button("选择音频", systemImage: "music.note") { beginImport(.audio) }
+                            .disabled(music.loading)
+                        PhotosPicker(selection: $cover, matching: .images) {
+                            Label("更换专辑封面", systemImage: "photo")
+                        }.disabled(!music.snapshot.hasTrack || music.loading)
+                        if music.loading { ProgressView() }
+                        if !music.status.isEmpty { Text(music.status).font(.footnote).foregroundStyle(.secondary) }
+                    } else if phone.snapshot.hasTrack {
+                        Text(phone.snapshot.title).font(.headline)
+                        if !phone.lyricsStatus.isEmpty {
+                            Text(phone.lyricsStatus).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Text("等待播放信息").foregroundStyle(.secondary)
+                    }
                     Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { beginImport(.lyrics) }
-                        .disabled(!music.snapshot.hasTrack || music.loading)
-                    PhotosPicker(selection: $cover, matching: .images) {
-                        Label("更换专辑封面", systemImage: "photo")
-                    }.disabled(!music.snapshot.hasTrack || music.loading)
-                    if music.loading { ProgressView() }
-                    if !music.status.isEmpty { Text(music.status).font(.footnote).foregroundStyle(.secondary) }
+                        .disabled(phone.source == .local ? !music.snapshot.hasTrack || music.loading : !phone.snapshot.hasTrack)
                 }
                 Section("投屏显示") {
                     Picker("布局", selection: $music.theme) {
                         ForEach(MusicTheme.allCases) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.navigationLink)
-                    Text("投屏显示在本应用中播放的音频。歌词按 LRC 时间戳滚动；支持 MP3、M4A 等 iOS 可播放的音频。").font(.footnote).foregroundStyle(.secondary)
+
                 }
             }
             .navigationTitle("音乐投屏")
@@ -39,7 +70,9 @@ struct MusicSettingsView: View {
             guard case let .success(url) = result else { return }
             switch importKind {
             case .audio: Task { await music.importAudio(url) }
-            case .lyrics: music.importLyrics(url)
+            case .lyrics:
+                if phone.source == .local { music.importLyrics(url) }
+                else { phone.importLyrics(url) }
             }
         }
         .task(id: cover) {

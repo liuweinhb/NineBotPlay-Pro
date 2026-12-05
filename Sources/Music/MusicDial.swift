@@ -62,7 +62,10 @@ struct MusicDial: View {
                 Text(music.artist).font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color(white: 0.88)).lineLimit(1)
             }
-            if music.demo { Text("演示").font(.system(size: 11, weight: .bold)).foregroundStyle(accent) }
+            if music.demo || !music.origin.isEmpty {
+                Text(music.demo ? "演示" : music.origin)
+                    .font(.system(size: 12, weight: .bold)).foregroundStyle(accent).lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -112,7 +115,7 @@ struct MusicDial: View {
                 Image(systemName: music.playing ? "play.fill" : "pause.fill").foregroundStyle(accent)
                 Text(time(music.second))
                 Spacer()
-                Text(time(music.duration))
+                if music.duration > 0 { Text(time(music.duration)) }
             }.font(.system(size: 13, weight: .bold, design: .monospaced))
         }
     }

@@ -1,4 +1,4 @@
-# NineBotPlay Pro 0.6.0 · 实验版
+# NineBotPlay Pro 0.6.1 · 实验版
 
 目标：九号 MZ MIX 2024 / 2.4 英寸仪表 1.5.6。原生 SwiftUI。用户已在该车型上确认配对和出画。新增路径仍需分别实车复测。
 
@@ -25,7 +25,13 @@
 
 - 手机 CarPlay 预览直接取解码帧，申请高达 60 FPS 的源画面，并用独立屏幕刷新驱动显示。仪表仍使用 10 帧/秒的 BLE 发送节奏。实机帧率取决于系统协商和性能。
 - 「连接车机 → 仪表画质」可选择兼容或高清。高清提高视频码率，若仪表或蓝牙带宽不足可切回兼容；两档均输出 240×320，并保留顶部安全区。
-- 首页「音乐」支持在本 App 播放本地音频，并导入 LRC 时间轴或更换专辑封面。内置逐句歌词、封面电台、双行字幕三套布局，不读取其他音乐 App 的歌词。
+- 首页「音乐」内置逐句歌词、封面电台、双行字幕三套布局。支持本地音频、封面和同步 LRC，并可在「播放来源、封面与歌词」中切换到手机正在播放。
+
+## 手机正在播放
+
+- **Apple Music** · 选择此来源并完成一次媒体资料授权，随后直接在音乐 App 播放。仪表跟随曲名、歌手、可用的封面和进度。歌曲资料提供的歌词可以显示；只有带时间戳的 LRC 才随进度滚动。参考 [Apple 的系统音乐播放器文档](https://developer.apple.com/documentation/mediaplayer/mpmusicplayercontroller/systemmusicplayer)。
+- **CarPlay 正在播放（实验）** · 先选择此来源，再从软件的 CarPlay 页启动本机会话。软件订阅已建立的配件会话发送的曲名、歌手、应用和播放信息。网易云、QQ 音乐及其他应用能否显示取决于 iPhone 在此会话中发布的数据。当前跨应用链路不接收封面文件和歌词。手动导入的 LRC 会在当前曲目跟随进度，切歌后清除。仍需用 iPhone 和仪表验证。
+- **本地音频** · 可选本地音频和封面，也可为歌曲导入 LRC。
 
 
 ## 户外使用 CarPlay
@@ -35,7 +41,7 @@ iPhone 仍需要加入一个 Wi-Fi 局域网来启动本机 CarPlay。Wi-Fi 可�
 查阅了 [Apple 的无线 CarPlay 连接说明](https://support.apple.com/en-euro/guide/iphone/iph6860e6b53/27/ios/27)、[CarWithin 的同机热点实验](https://github.com/xmz28/CarWithin/pull/57) 和 [OpenXPlay 的直连与中继方案](https://openxplay.org/en/how-it-works)。现有资料没有证实同一台 iPhone 在关闭 Wi-Fi、无外部设备时能仅凭蜂窝数据稳定启动 CarPlay。OpenXPlay 的直连需要车机支持相应的 Wi-Fi 方案，中继则使用另一台设备。
 
 ## LiveContainer 安装
-导入 dist/NineBotPlay-Pro-0.6.0-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
+导入 dist/NineBotPlay-Pro-0.6.1-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
 
 若显示“数据文件夹未创建”：长按应用 → 设置 → 容器 → 创建数据文件夹 → 输入名称 → 设置为默认容器 → 再启动。这一步由 LiveContainer 管理，无法靠 App 在启动前自行创建。不要直接删除其他已有容器数据。
 
@@ -61,6 +67,7 @@ GitHub Actions 会从官方 FFmpeg n7.1.1 构建 MPEG-2 编码与 H.264/HEVC 解
 ## 参考项目
 
 - [CarWithin](https://github.com/xmz28/CarWithin) 提供了车辆连接与同机 CarPlay 接收的上游实现。
+- Now Playing 消息字段参考 [iap2-rs](https://github.com/usenocturne/iap2-rs/blob/main/src/session/now_playing.rs) 和 [Redline Digital Dash](https://dashboard-docs.redline-labs.com/design/carplay-port.html)。
 - [PlayPort](https://github.com/youcci/playport) 是部分 CarPlay 协议实现的上游，保留相应 GPL 通知。
 - [NinebotPlay](https://github.com/yanjie233/NinebotPlay) 用于仪表寄存器和兼容性研究。
 - [FFmpeg](https://github.com/FFmpeg/FFmpeg) 提供视频编解码，[BigInt](https://github.com/attaswift/BigInt) 提供协议需要的大整数运算。

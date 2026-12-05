@@ -19,6 +19,10 @@ final class SameDeviceProbe {
     private var requested = false
     private var controlConnected = false
     private var expectsLocalControl = true
+    var capturesMusic = false
+    var onNowPlaying: ((CarPlayNowPlaying) -> Void)?
+    private var nowPlaying = CarPlayNowPlaying()
+    private var subscribedToMusic = false
     var onLog: ((String) -> Void)?
     var onFinished: ((String) -> Void)?
     var onStage: ((String) -> Void)?
@@ -59,6 +63,8 @@ final class SameDeviceProbe {
         } catch { finish(CWL("本机传输失败：{1}", [String(describing: error.localizedDescription)])) }
     }
     func stop() {
+        nowPlaying = CarPlayNowPlaying()
+        subscribedToMusic = false
         active = false; generation = UUID(); transport.stop(); transport.onData = nil; parser = IAP2Parser()
         identity = nil; configuration = nil; messageBytes = Data(); sequence = 0x10; acknowledgement = 0
         session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlConnected = false
@@ -67,6 +73,14 @@ final class SameDeviceProbe {
         guard active else { return }
         controlConnected = true
         stage(CWL("CarPlay 控制连接已建立，正在协商会话"))
+        if capturesMusic && authenticated && identified && !subscribedToMusic {
+            do {
+                try send(CarPlayNowPlaying.subscription())
+                subscribedToMusic = true
+            } catch {
+                onLog?("未能订阅 CarPlay 正在播放信息")
+            }
+        }
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
         let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
@@ -129,7 +143,15 @@ final class SameDeviceProbe {
             try send(IAP2Message(id: 0xaa03, parameters: [IAP2Parameter(id: 0, value: identity.sign(challenge: challenge))]))
         case 0xaa04: finish(CWL("iOS 拒绝了配件认证（0xAA04）"))
         case 0xaa05: authenticated = true; stage(CWL("iOS 已接受配件认证"))
-        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID))
+        case 0x1d00:
+            try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID,
+                                                      musicMetadata: capturesMusic))
+        case CarPlayNowPlaying.updateID:
+            guard subscribedToMusic else { return }
+            // An optional malformed metadata update must not terminate screen projection.
+            if (try? nowPlaying.apply(message, now: ProcessInfo.processInfo.systemUptime)) != nil {
+                onNowPlaying?(nowPlaying)
+            }
         case 0x1d02: identified = true; stage(CWL("iOS 已接受配件识别，正在等待 CarPlay 可用通知"))
         case 0x1d03:
             let rejected = message.parameters.map { String(format: "%04X:%@", $0.id, $0.value.prefix(32).map { String(format: "%02X", $0) }.joined()) }.joined(separator: ",")

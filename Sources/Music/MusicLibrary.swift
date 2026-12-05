@@ -14,13 +14,16 @@ struct MusicSnapshot {
     var title = ""
     var artist = ""
     var cover: UIImage?
+    var origin = ""
+    var externalID = ""
     var current = ""
     var next = ""
     var second = 0
     var duration = 0
     var playing = false
     var demo = false
-    var hasTrack: Bool { duration > 0 }
+    var hasTrack: Bool { duration > 0 || !externalID.isEmpty }
+    var trackIdentity: String { externalID.isEmpty ? title : externalID }
 
     static var sample: Self {
         .init(title: "穿过晚风", artist: "NineBotPlay Pro",
@@ -29,7 +32,7 @@ struct MusicSnapshot {
     }
 
     var renderKey: String {
-        [title, artist, current, next, String(second), String(duration), String(playing)].joined(separator: "\u{1f}")
+        [title, artist, origin, externalID, current, next, String(second), String(duration), String(playing)].joined(separator: "\u{1f}")
     }
 }
 
@@ -130,25 +133,16 @@ struct MusicSnapshot {
 
     func importLyrics(_ url: URL) {
         guard var track else { status = "请先选择音频"; return }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         do {
-            let file = try FileHandle(forReadingFrom: url)
-            defer { try? file.close() }
-            guard let data = try file.read(upToCount: 524_289), data.count <= 524_288,
-                  let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) else {
-                status = "请选择 UTF-8 或 UTF-16 编码的 LRC 文件"
-                return
-            }
-            let lyrics = LyricTimeline(text)
-            guard !lyrics.cues.isEmpty else { status = "LRC 中没有可用的时间戳歌词"; return }
+            let text = try LyricTimeline.readText(from: url)
+            let lyrics = try LyricTimeline.validated(text)
             track.lyrics = text
             try save(track)
             self.track = track
             timeline = lyrics
             status = "同步歌词已载入"
             refresh()
-        } catch { status = "无法读取歌词文件" }
+        } catch { status = error.localizedDescription }
     }
 
     func importCover(_ data: Data) {
