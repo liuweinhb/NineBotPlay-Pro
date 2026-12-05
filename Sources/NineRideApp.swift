@@ -10,6 +10,7 @@ struct HomeView: View {
     @StateObject private var session = ProjectionSession()
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
     @AppStorage("display.backgroundRide") private var backgroundRide = true
+    @State private var dockPath: [DockPage] = []
     @State private var showPhotoEditor = false
     @State private var demo = true
     @State private var demoSpeed = 36.0
@@ -22,7 +23,7 @@ struct HomeView: View {
         var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
     }
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $dockPath) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack(alignment: .firstTextBaseline) {
@@ -74,59 +75,68 @@ struct HomeView: View {
                         }
                         Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                     }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                    Text("独立开发 · 实验版 0.4.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    Text("独立开发 · 实验版 0.4.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }.padding(20)
             }.background(Color(red: 0.035, green: 0.045, blue: 0.065))
                 .navigationTitle("九号出行").navigationBarTitleDisplayMode(.inline)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    connectionDock.padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
-                }
-                .tint(settings.configuration.accent.color)
-                .onAppear {
-                    session.configuration = settings.configuration
-                    session.reservedTop = reservedTop
-                    if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
-                    #if DEBUG
-                    if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
-                    #endif
-                }
-                .onChange(of: settings.configuration) { _, config in
-                    session.configuration = config
-                    updateLocation()
-                }
-                .onChange(of: reservedTop) { _, value in session.reservedTop = value }
-                .onChange(of: backgroundRide) { _, _ in updateLocation() }
-                .onChange(of: session.source) { _, _ in updateLocation() }
-                .onChange(of: telemetry.recording) { _, _ in updateLocation() }
-                .onReceive(telemetry.$snapshot) { session.snapshot = $0 }
-                .onChange(of: session.isRunning) { _, running in
-                    if running { demo = false }
-                    updateLocation()
-                }
-                .onChange(of: demo) { _, _ in updateLocation() }
-                .onChange(of: phase) { _, value in
-                    if value == .background || value == .active {
-                        session.setBackground(value == .background)
-                        updateLocation()
+                .navigationDestination(for: DockPage.self) { page in
+                    switch page {
+                    case .connection:
+                        ConnectionView(connection: session.connection, session: session)
+                    case .carPlay:
+                        CarPlayCastView(session: session) { openDock(.connection) }
                     }
                 }
-                .sheet(isPresented: $showEditor) { DialEditor(settings: settings, snapshot: preview, reservedTop: reservedTop) }
-                .sheet(isPresented: $showPhotoEditor) {
-                    PhotoCastView(reservedTop: reservedTop) { image in
-                        let area = CGRect(x: 0, y: reservedTop, width: 240, height: 320 - reservedTop)
-                        guard let crop = image.cgImage?.cropping(to: area) else { return }
-                        let cropped = UIImage(cgImage: crop)
-                        session.photoFrame = cropped
-                        if let data = cropped.jpegData(compressionQuality: 0.92) { try? data.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-                        session.source = .photo
-                    }
-                }
-                .sheet(isPresented: $showInfo) { info }
-                .alert("清零本次骑行？", isPresented: $showReset) {
-                    Button("取消", role: .cancel) {}
-                    Button("清零", role: .destructive) { telemetry.resetRide() }
-                } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SlidingDock(selection: dockPath.last, accent: settings.configuration.accent.color, onSelect: openDock)
+                .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
+        }
+        .tint(settings.configuration.accent.color)
+        .onAppear {
+            session.configuration = settings.configuration
+            session.reservedTop = reservedTop
+            if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
+            #endif
+        }
+        .onChange(of: settings.configuration) { _, config in
+            session.configuration = config
+            updateLocation()
+        }
+        .onChange(of: reservedTop) { _, value in session.reservedTop = value }
+        .onChange(of: backgroundRide) { _, _ in updateLocation() }
+        .onChange(of: session.source) { _, _ in updateLocation() }
+        .onChange(of: telemetry.recording) { _, _ in updateLocation() }
+        .onReceive(telemetry.$snapshot) { session.snapshot = $0 }
+        .onChange(of: session.isRunning) { _, running in
+            if running { demo = false }
+            updateLocation()
+        }
+        .onChange(of: demo) { _, _ in updateLocation() }
+        .onChange(of: phase) { _, value in
+            if value == .background || value == .active {
+                session.setBackground(value == .background)
+                updateLocation()
+            }
+        }
+        .sheet(isPresented: $showEditor) { DialEditor(settings: settings, snapshot: preview, reservedTop: reservedTop) }
+        .sheet(isPresented: $showPhotoEditor) {
+            PhotoCastView(reservedTop: reservedTop) { image in
+                let area = CGRect(x: 0, y: reservedTop, width: 240, height: 320 - reservedTop)
+                guard let crop = image.cgImage?.cropping(to: area) else { return }
+                let cropped = UIImage(cgImage: crop)
+                session.photoFrame = cropped
+                if let data = cropped.jpegData(compressionQuality: 0.92) { try? data.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+                session.source = .photo
+            }
+        }
+        .sheet(isPresented: $showInfo) { info }
+        .alert("清零本次骑行？", isPresented: $showReset) {
+            Button("取消", role: .cancel) {}
+            Button("清零", role: .destructive) { telemetry.resetRide() }
+        } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
     }
     private var photoURL: URL {
         URL.documentsDirectory.appending(path: "NineRideCastPhoto.jpg")
@@ -142,35 +152,11 @@ struct HomeView: View {
         if !needsLocation && telemetry.enabled { telemetry.disable() }
     }
 
-    private var connectionDock: some View {
-        HStack(spacing: 0) {
-            NavigationLink {
-                ConnectionView(connection: session.connection, session: session)
-            } label: {
-                dockItem("连接车机", icon: "antenna.radiowaves.left.and.right")
-            }.accessibilityIdentifier("connectVehicle")
-            Divider().frame(height: 25).accessibilityHidden(true)
-            NavigationLink {
-                CarPlayCastView(session: session)
-            } label: {
-                dockItem("CarPlay", icon: "car")
-            }.accessibilityIdentifier("carPlayDock")
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: 360)
-        .modifier(DockGlass())
-        .frame(maxWidth: .infinity)
+    private func openDock(_ page: DockPage) {
+        guard dockPath.last != page else { return }
+        dockPath = [page]
     }
 
-    private func dockItem(_ title: String, icon: String) -> some View {
-        Label(title, systemImage: icon)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.primary)
-            .labelStyle(.titleAndIcon)
-            .frame(maxWidth: .infinity, minHeight: 55)
-            .contentShape(Rectangle())
-    }
     private var previewCard: some View {
         VStack(spacing: 14) {
             HStack {
@@ -297,7 +283,7 @@ struct DialEditor: View {
 }
 
 /// Native Liquid Glass on iOS 26+, with a material fallback for older systems.
-private struct DockGlass: ViewModifier {
+struct DockGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {

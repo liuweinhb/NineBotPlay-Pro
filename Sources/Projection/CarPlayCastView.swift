@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CarPlayCastView: View {
     @ObservedObject var session: ProjectionSession
+    let openConnection: () -> Void
     @AppStorage("carWithin.address") private var address = ""
     var body: some View {
         Form {
@@ -28,9 +29,7 @@ struct CarPlayCastView: View {
                 } else {
                     Text("等待画面").foregroundStyle(.secondary)
                 }
-                NavigationLink("连接车机并开始投屏") {
-                    ConnectionView(connection: session.connection, session: session)
-                }.disabled(session.source != .carPlay || session.carPlayPreview == nil)
+                Button("连接车机并开始投屏", action: openConnection).disabled(session.source != .carPlay || session.carPlayPreview == nil)
             }
             Section("使用方式") {
                 Text("先在 CarWithin 启动 CarPlay 和浏览器输出，再填入它显示的地址。同一台手机运行时可尝试用 127.0.0.1 加同一端口。")

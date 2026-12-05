@@ -41,5 +41,11 @@ final class LaunchTests: XCTestCase {
         carPlay.tap()
         XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["carWithinAddress"].exists)
+        carPlay.swipeLeft()
+        XCTAssertTrue(app.navigationBars["连接车辆"].waitForExistence(timeout: 5))
+        XCTAssertTrue(link.isHittable)
+        link.swipeRight()
+        XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["carWithinAddress"].exists)
     }
 }
