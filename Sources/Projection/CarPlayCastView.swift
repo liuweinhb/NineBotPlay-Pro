@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct CarPlayCastView: View {
     @ObservedObject var session: ProjectionSession
+    @ObservedObject var phoneMusic: PhoneMusicCapture
     let openConnection: () -> Void
     @AppStorage("carPlay.ssid") private var ssid = ""
     @AppStorage("carPlay.openWiFi") private var openWiFi = false
@@ -25,6 +26,7 @@ struct CarPlayCastView: View {
     @State private var hasIdentity = false
     @State private var importing = false
     @State private var confirmRemoval = false
+    @State private var selectedVehicleID: UUID?
     #if DEBUG
     @State private var completedTestTouches = 0
     private var isTestingTouch: Bool { ProcessInfo.processInfo.arguments.contains("--verify-carplay-touch") }
@@ -53,6 +55,8 @@ struct CarPlayCastView: View {
         return session.hasCarPlayFrame
     }
 
+    private var wantsCarPlayLyrics: Bool { phoneMusic.source == .carPlay }
+
     var body: some View {
         Form {
             Section {
@@ -67,7 +71,7 @@ struct CarPlayCastView: View {
                         session.beginLocalCarPlay(ssid: ssid.trimmingCharacters(in: .whitespacesAndNewlines),
                                                   password: openWiFi ? "" : password,
                                                   channel: UInt8(clamping: channel), vehicleIcon: customVehicleIcon,
-                                                  vehicleIconLabel: vehicleIconLabel)
+                                                  vehicleIconLabel: vehicleIconLabel, receiveMusic: wantsCarPlayLyrics)
                     } label: {
                         PrimaryActionLabel(title: "启动本机 CarPlay", icon: "play.circle.fill")
                     }
@@ -81,6 +85,7 @@ struct CarPlayCastView: View {
                 Text("本机 CarPlay")
             }
 
+            lyricsSection
             wifiSection.disabled(session.isLocalCarPlayRunning)
 
             Section("配件认证") {
@@ -117,6 +122,7 @@ struct CarPlayCastView: View {
             }
         }
         .navigationTitle("CarPlay").navigationBarTitleDisplayMode(.inline)
+        .onReceive(session.connection.$garage) { selectedVehicleID = $0.selectedID }
         .onAppear {
             refreshIdentity()
             wifiPresets.reload()
@@ -288,6 +294,45 @@ struct CarPlayCastView: View {
         return { x, y, down in session.sendCarPlayTouch(x: x, y: y, down: down) }
     }
 
+    private var lyricsProjectionStatus: String? {
+        guard wantsCarPlayLyrics else { return nil }
+        guard session.isLocalCarPlayRunning else { return "请启动本机 CarPlay 以接收歌词。" }
+        guard session.carPlayMusicEnabled else { return "当前会话未启用歌词，可以重新连接后再试。" }
+        guard session.hasCarPlayFrame else { return "等待 CarPlay 出画后接收歌词。" }
+        guard phoneMusic.snapshot.hasTrack else { return "请在网易云或 QQ 音乐播放歌曲，等待播放器发送曲目信息。" }
+        if !session.isRunning {
+            if selectedVehicleID == nil { return "请先在「连接车机」中选择已配对的仪表。" }
+            if !session.connection.canScan { return "车机连接正在处理，请稍候。" }
+        }
+        if session.isRunning && session.source == .music { return "正在投屏音乐主题。" }
+        if phoneMusic.snapshot.current.isEmpty { return "已收到曲名，正在等待播放器发送歌词。" }
+        return nil
+    }
+
+    private var lyricsSection: some View {
+        Section("音乐歌词") {
+            if !wantsCarPlayLyrics {
+                Button("启用 CarPlay 歌词", systemImage: "music.note") { phoneMusic.source = .carPlay }
+            } else if session.isLocalCarPlayRunning && !session.carPlayMusicEnabled {
+                Button("重新连接以接收歌词", systemImage: "arrow.clockwise") {
+                    session.reconnectLocalCarPlayForMusic()
+                }
+            }
+            Button("投屏音乐歌词", systemImage: "quote.bubble") {
+                session.musicSnapshot = phoneMusic.snapshot
+                session.source = .music
+                if !session.isRunning { session.start() }
+            }
+            .disabled(!wantsCarPlayLyrics || !session.isLocalCarPlayRunning || !session.carPlayMusicEnabled ||
+                      !session.hasCarPlayFrame || !phoneMusic.snapshot.hasTrack ||
+                      (session.isRunning ? session.source == .music : selectedVehicleID == nil || !session.connection.canScan))
+            .accessibilityIdentifier("projectCarPlayLyrics")
+            if let status = lyricsProjectionStatus {
+                Text(status).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var previewSection: some View {
         Section("2.4 英寸预览") {
             if hasPreview {
@@ -314,20 +359,11 @@ struct CarPlayCastView: View {
                         PrimaryActionLabel(title: session.isRunning ? "切回 CarPlay 画面" : "一键投屏到车机",
                                            icon: "play.rectangle.fill")
                     }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .disabled(!session.isRunning && session.connection.garage.selected == nil)
-                }
-                if session.carPlayMusicRequested && session.carPlayMusicEnabled && session.source != .music {
-                    Button("投屏音乐歌词", systemImage: "music.note") {
-                        session.source = .music
-                        if !session.isRunning { session.start() }
-                    }.disabled(!session.musicSnapshot.hasTrack || (!session.isRunning && session.connection.garage.selected == nil))
+                    .disabled(!session.isRunning && selectedVehicleID == nil)
                 }
                 if session.isRunning { Button("查看车机连接", action: openConnection) }
             } else {
                 Button("前往连接车机", action: openConnection)
-            }
-            if session.isLocalCarPlayRunning && session.carPlayMusicRequested && !session.carPlayMusicEnabled {
-                Text("当前会话使用兼容画面模式。").font(.footnote).foregroundStyle(.secondary)
             }
             Text("仪表顶部保留 \(session.reservedTop) px。画面按比例排在状态区下方，输出仍为 240 × 320。本机预览可触控。").font(.footnote).foregroundStyle(.secondary)
         }

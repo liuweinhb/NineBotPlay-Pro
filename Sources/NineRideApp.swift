@@ -47,7 +47,6 @@ struct HomeView: View {
             session.frameRate = projectionFrameRate
             session.musicTheme = music.theme
             session.musicSnapshot = currentMusic
-            session.carPlayMusicRequested = phoneMusic.source == .carPlay
             phoneMusic.observeWhileSelected(session.source == .music)
             if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
             #if DEBUG
@@ -66,7 +65,6 @@ struct HomeView: View {
         .onReceive(session.$carPlayMusic) { phoneMusic.receiveCarPlayMusic($0) }
         .onChange(of: phoneMusic.source) { _, value in
             if value != .systemAudio { systemAudio.stop() }
-            session.carPlayMusicRequested = value == .carPlay
             session.musicSnapshot = currentMusic
         }
         .onChange(of: systemAudio.line) { _, _ in
@@ -155,7 +153,7 @@ struct HomeView: View {
             .tag(DockPage.connection)
 
             NavigationStack {
-                CarPlayCastView(session: session) { openDock(.connection) }
+                CarPlayCastView(session: session, phoneMusic: phoneMusic) { openDock(.connection) }
                     .toolbar(systemBar, for: .tabBar)
             }
             .tabItem { Label(DockPage.carPlay.title, systemImage: DockPage.carPlay.icon) }

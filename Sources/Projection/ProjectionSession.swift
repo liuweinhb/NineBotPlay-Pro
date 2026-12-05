@@ -37,7 +37,6 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     var frameRate: ProjectionFrameRate = .automatic
     var musicSnapshot = MusicSnapshot()
     var musicTheme: MusicTheme = .lyrics
-    var carPlayMusicRequested = false
     @Published private(set) var carPlayMusic: CarPlayMusicInfo?
     @Published private(set) var carPlayMusicEnabled = false
     var carPlayAvailable: Bool { isLocalCarPlayRunning || hasCarPlayFrame }
@@ -91,9 +90,15 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     }
 
     func beginLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data? = nil,
-                           vehicleIconLabel: String = CarPlayVehicleIcon.defaultLabel) {
+                           vehicleIconLabel: String = CarPlayVehicleIcon.defaultLabel, receiveMusic: Bool) {
         startLocalCarPlay(ssid: ssid, password: password, channel: channel, vehicleIcon: vehicleIcon,
-                          vehicleIconLabel: vehicleIconLabel, music: carPlayMusicRequested)
+                          vehicleIconLabel: vehicleIconLabel, music: receiveMusic)
+    }
+
+    func reconnectLocalCarPlayForMusic() {
+        guard let config = localCarPlayConfig, !carPlayMusicEnabled else { return }
+        startLocalCarPlay(ssid: config.ssid, password: config.password, channel: config.wifiChannel,
+                          vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: true)
     }
 
     private func startLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data?,
