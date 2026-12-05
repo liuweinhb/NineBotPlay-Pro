@@ -141,7 +141,7 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.4.3").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.4.4").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))
@@ -296,8 +296,8 @@ struct DialEditor: View {
 struct DockGlass: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.interactive(), in: Capsule())
+        if #available(iOS 26.0, *), !reduceTransparency {
+            content.glassEffect(.regular, in: Capsule())
         } else {
             content
                 .background {

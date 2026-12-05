@@ -24,7 +24,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: NineBotPlay-Pro-0.4.3-build
+          name: NineBotPlay-Pro-0.4.4-build
           path: |
             dist/*.ipa
             dist/*.sha256
