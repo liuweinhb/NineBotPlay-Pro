@@ -23,24 +23,33 @@ struct HomeView: View {
         var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
     }
     var body: some View {
-        TabView(selection: $dockSelection) {
-            NavigationStack {
-                dashboardHome
-                    .toolbar(.hidden, for: .tabBar)
-            }.tag(DockPage.home)
-            NavigationStack {
-                ConnectionView(connection: session.connection, session: session)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(.hidden, for: .tabBar)
-            }.tag(DockPage.connection)
-            NavigationStack {
-                CarPlayCastView(session: session) { openDock(.connection) }
-                    .toolbar(.hidden, for: .tabBar)
-            }.tag(DockPage.carPlay)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        VStack(spacing: 0) {
+            TabView(selection: $dockSelection) {
+                NavigationStack {
+                    dashboardHome
+                        .toolbar(.hidden, for: .tabBar)
+                }.tag(DockPage.home)
+                NavigationStack {
+                    ConnectionView(connection: session.connection, session: session)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar(.hidden, for: .tabBar)
+                }.tag(DockPage.connection)
+                NavigationStack {
+                    CarPlayCastView(session: session) { openDock(.connection) }
+                        .toolbar(.hidden, for: .tabBar)
+                }.tag(DockPage.carPlay)
+            }
+            .clipped()
+
             SlidingDock(selection: dockSelection, accent: settings.configuration.accent.color, onSelect: openDock)
-                .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 6)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .background {
+                    LinearGradient(colors: [Color(red: 0.08, green: 0.09, blue: 0.12),
+                                            Color(red: 0.035, green: 0.045, blue: 0.065)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .ignoresSafeArea(edges: .bottom)
+                }
         }
         .tint(settings.configuration.accent.color)
         .onAppear {
@@ -141,7 +150,7 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.4.4").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.4.5").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))

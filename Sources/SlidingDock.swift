@@ -49,6 +49,7 @@ struct SlidingDock: View {
                 .contentShape(Capsule())
                 .highPriorityGesture(touchGesture(slotWidth: slot))
                 .animation(reduceMotion ? nil : .snappy(duration: 0.27), value: selection)
+                .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.16), value: touch != nil)
         }
         .frame(height: itemHeight + 2 * inset)
         .frame(maxWidth: 376)
@@ -66,52 +67,46 @@ struct SlidingDock: View {
     }
 
     private func glassSurfaces(slotWidth: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(.clear)
+        ZStack {
+            Color.clear
                 .frame(height: itemHeight + 2 * inset)
                 .modifier(DockGlass())
                 .allowsHitTesting(false)
 
             lens(slotWidth: slotWidth)
-                .offset(x: inset + lensOffset(slotWidth: slotWidth))
+                .position(x: inset + slotWidth / 2 + lensOffset(slotWidth: slotWidth),
+                          y: (itemHeight + 2 * inset) / 2)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-
         }
+        .frame(height: itemHeight + 2 * inset)
     }
 
-    // Use a foreground overlay so the glass's shared sampling region only
-    // refracts the page beneath it and does not sample the dock labels.
+    // Keep the text outside the glass container so it stays sharp.
     private func dockLabels(slotWidth: CGFloat) -> some View {
-        HStack(spacing: 0) {
+        let index = slotWidth > 0 ? Int((lensOffset(slotWidth: slotWidth) / slotWidth).rounded()) : selection.rawValue
+        return HStack(spacing: 0) {
             ForEach(pages, id: \.self) { page in
-                button(page).frame(width: slotWidth)
+                button(page, highlighted: page.rawValue == index).frame(width: slotWidth)
             }
         }
         .padding(inset)
     }
 
-    private func lens(slotWidth: CGFloat) -> some View {
-        let pressed = touch != nil
-        return lensSurface(pressed: pressed)
-            .frame(width: slotWidth, height: itemHeight)
-            .modifier(SelectionGlass(active: pressed, accent: accent))
-            .scaleEffect(x: pressed && !reduceMotion ? 1.12 : 1,
-                         y: pressed && !reduceMotion ? 1.27 : 1)
-            .animation(reduceMotion ? nil : .spring(duration: 0.23, bounce: 0.24), value: pressed)
-    }
-
-    private func lensSurface(pressed: Bool) -> some View {
-        Capsule()
-            .fill(.primary.opacity(pressed ? 0.11 : 0.14))
-            .overlay {
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [.white.opacity(pressed ? 0.65 : 0.20), accent.opacity(pressed ? 0.40 : 0.10)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    lineWidth: pressed ? 1 : 0.5
-                )
-            }
+    @ViewBuilder private func lens(slotWidth: CGFloat) -> some View {
+        let lifted = touch != nil && !reduceMotion
+        let width = slotWidth + (lifted ? 8 : 0)
+        let height = itemHeight + (lifted ? 8 : 0)
+        if #available(iOS 26.0, *), !reduceTransparency {
+            // Let the native material draw the only edge, at its final size.
+            Color.clear
+                .frame(width: width, height: height)
+                .glassEffect(.clear.tint(accent.opacity(touch == nil ? 0.055 : 0.14)).interactive(), in: Capsule())
+        } else {
+            Capsule()
+                .fill(.primary.opacity(touch == nil ? 0.15 : 0.22))
+                .frame(width: width, height: height)
+        }
     }
 
     private func lensOffset(slotWidth: CGFloat) -> CGFloat {
@@ -129,7 +124,10 @@ struct SlidingDock: View {
         DragGesture(minimumDistance: 0)
             .updating($touch) { value, state, _ in
                 let movement = value.translation
-                if abs(movement.height) > max(12, abs(movement.width)) { return }
+                if abs(movement.height) > max(12, abs(movement.width)) {
+                    state = nil
+                    return
+                }
                 state = DockTouch(startIndex: index(at: value.startLocation.x, slotWidth: slotWidth), movement: movement)
             }
             .onEnded { value in
@@ -155,17 +153,17 @@ struct SlidingDock: View {
         let movement: CGSize
     }
 
-    private func button(_ page: DockPage) -> some View {
+    private func button(_ page: DockPage, highlighted: Bool) -> some View {
         Button { onSelect(page) } label: {
             VStack(spacing: 3) {
-                Image(systemName: page == selection && page == .home ? "house.fill" : page.icon)
+                Image(systemName: highlighted && page == .home ? "house.fill" : page.icon)
                     .font(.system(size: iconSize, weight: .semibold))
                 Text(page.title)
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(selection == page ? accent : .primary)
+            .foregroundStyle(highlighted ? accent : .primary)
             .frame(maxWidth: .infinity, minHeight: itemHeight)
             .contentShape(Rectangle())
         }
@@ -173,20 +171,5 @@ struct SlidingDock: View {
         .accessibilityIdentifier(page.identifier)
         .accessibilityAddTraits(selection == page ? .isSelected : [])
         .accessibilityHint("也可以在底栏左右滑动切换")
-    }
-}
-
-
-private struct SelectionGlass: ViewModifier {
-    let active: Bool
-    let accent: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
-            content.glassEffect(active ? .clear.tint(accent.opacity(0.20)).interactive() : .identity, in: Capsule())
-        } else {
-            content
-        }
     }
 }

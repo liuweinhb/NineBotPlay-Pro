@@ -1,5 +1,11 @@
 name: Build and verify IPA
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      capture_dock_video:
+        description: Record simulator interaction tests
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -20,15 +26,18 @@ jobs:
       - name: Build device IPA
         run: bash scripts/build-ipa.sh
       - name: Test cold launch, pairing protocol and encoder
+        env:
+          CAPTURE_DOCK_VIDEO: ${{ inputs.capture_dock_video }}
         run: bash scripts/test-simulator.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: NineBotPlay-Pro-0.4.4-build
+          name: NineBotPlay-Pro-0.4.5-build
           path: |
             dist/*.ipa
             dist/*.sha256
             dist/*.png
+            dist/*.mp4
             dist/themes/*.png
             dist/*.zip
             dist/*.tar.gz

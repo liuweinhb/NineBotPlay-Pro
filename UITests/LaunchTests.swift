@@ -49,7 +49,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["连接车辆"].waitForExistence(timeout: 5))
         connectionCenter.press(forDuration: 0.08, thenDragTo: homeCenter)
         XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 5))
-        homeCenter.press(forDuration: 0.08, thenDragTo: carPlayCenter)
+        homeCenter.press(forDuration: 0.55, thenDragTo: carPlayCenter)
         XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["carWithinAddress"].exists)
         home.tap()
