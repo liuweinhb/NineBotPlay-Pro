@@ -51,10 +51,12 @@ final class SpeedLocation: NSObject, ObservableObject, CLLocationManagerDelegate
     @Published var speed: Int?
     @Published var status = "尚未启用定位"
     private let manager = CLLocationManager()
+    private var wantsUpdates = false
     private var lastFix: Date?
     private var timer: Timer?
     override init() { super.init(); manager.delegate = self; manager.desiredAccuracy = kCLLocationAccuracyBest }
     func start() {
+        wantsUpdates = true
         manager.requestWhenInUseAuthorization()
         if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways { manager.startUpdatingLocation(); status = "正在获取 GPS" }
         timer?.invalidate()
@@ -63,10 +65,10 @@ final class SpeedLocation: NSObject, ObservableObject, CLLocationManagerDelegate
             self.speed = nil; self.status = "GPS 信号已过期"
         }
     }
-    func stop() { manager.stopUpdatingLocation(); timer?.invalidate(); timer = nil; speed = nil; status = "定位已暂停" }
+    func stop() { wantsUpdates = false; manager.stopUpdatingLocation(); timer?.invalidate(); timer = nil; speed = nil; status = "定位已暂停" }
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         switch manager.authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse: manager.startUpdatingLocation(); status = "正在获取 GPS"
+        case .authorizedAlways, .authorizedWhenInUse: if wantsUpdates { manager.startUpdatingLocation(); status = "正在获取 GPS" }
         case .denied, .restricted: speed = nil; status = "请在系统设置中允许定位"
         default: break
         }
@@ -81,6 +83,7 @@ final class SpeedLocation: NSObject, ObservableObject, CLLocationManagerDelegate
 struct HomeView: View {
     @AppStorage("dialTheme") private var selected = DialTheme.pulse.rawValue
     @StateObject private var location = SpeedLocation()
+    @StateObject private var session = ProjectionSession()
     @State private var demo = true
     @State private var demoSpeed = 36.0
     @State private var showInfo = false
@@ -117,21 +120,38 @@ struct HomeView: View {
                             }.padding(14).background(theme == item ? item.accent.opacity(0.09) : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
                         }.buttonStyle(.plain)
                     }
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("仪表连接待适配", systemImage: "antenna.radiowaves.left.and.right.slash").font(.headline)
-                        Text("当前可预览主题。MZ MIX · 固件 1.5.6 的认证和投屏链路尚未验证，暂不能向车辆发送画面。").font(.subheadline).foregroundStyle(.secondary)
-                    }.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 20))
+                    NavigationLink {
+                        ConnectionView(connection: session.connection, session: session)
+                    } label: {
+                        HStack {
+                            Image(systemName: "antenna.radiowaves.left.and.right").font(.title2)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("连接车辆").font(.headline)
+                                Text(session.isRunning ? session.status : "蓝牙配对 · 小屏投屏 · 连接诊断").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer(); Image(systemName: "chevron.right")
+                        }.padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+                    }.accessibilityIdentifier("connectVehicle")
+                    Text("独立开发 · 实验版 0.2.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+
                 }.padding(20)
             }.background(Color(red: 0.035, green: 0.045, blue: 0.065))
                 .navigationTitle("九号出行").navigationBarTitleDisplayMode(.inline)
+                .onAppear { session.theme = theme }
+                .onChange(of: selected) { _, _ in session.theme = theme }
+                .onReceive(location.$speed) { session.speed = $0 }
+                .onChange(of: session.isRunning) { _, running in
+                    UIApplication.shared.isIdleTimerDisabled = running
+                    if running { demo = false; location.start() }
+                }
                 .tint(theme == .daylight ? .cyan : theme.accent)
                 .onChange(of: demo) { _, value in if value { location.stop() } else { location.start() } }
-                .onChange(of: phase) { _, value in if value == .active && !demo { location.start() } else if value != .active { location.stop() } }
+                .onChange(of: phase) { _, value in if value == .active && !demo { location.start() } else if value != .active { location.stop(); if session.isRunning { session.stop("应用进入后台，已暂停投屏") } } }
                 .sheet(isPresented: $showInfo) {
                     NavigationStack { List {
                         Section("你的设备") { Text("九号 MZ MIX 2024"); Text("仪表固件 1.5.6"); Text("iOS 27 及以上 · 尚待实机验证") }
-                        Section("当前版本") { Text("四套原生表盘、主题记忆、前台 GPS 速度预览。"); Text("电量和电压仅在演示模式显示样例值。") }
-                        Section("投屏适配") { Text("参考安卓项目使用官方 App 的蓝牙 MPEG-2 发送链路。本应用尚未实现车辆认证、视频编码、分包与心跳，不能进行真实投屏。") }
+                        Section("当前版本") { Text("四套原生表盘、主题记忆、前台 GPS、蓝牙扫描和车主配对、诊断导出。"); Text("电量和电压仅在演示模式显示样例值。") }
+                        Section("投屏适配") { Text("已接入本机蓝牙认证、MPEG-2 软件编码、实验性 RTP 分包和心跳。尚未完成 MZ MIX 1.5.6 实车验证；暂不支持后台投屏、车辆电量读取、跨 App 镜像和自动导航。") }
                         Section { Text("独立开发项目，与九号官方无关联。") }
                     }.navigationTitle("适配说明").toolbar { Button("完成") { showInfo = false } } }
                 }

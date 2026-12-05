@@ -3,3 +3,11 @@ dist/
 *.xcodeproj/
 reference/
 .DS_Store
+
+analysis-official/
+*.ipa
+
+vendor/
+*.xcresult/
+
+build-simulator/

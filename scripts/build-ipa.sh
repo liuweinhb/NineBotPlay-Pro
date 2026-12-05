@@ -1,10 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-command -v xcodegen >/dev/null || { echo 'Install XcodeGen: brew install xcodegen'; exit 1; }
 xcodegen generate
 xcodebuild -project NineRide.xcodeproj -scheme NineRide -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
 mkdir -p dist/Payload
 cp -R build/Build/Products/Release-iphoneos/NineRide.app dist/Payload/
-(cd dist && zip -qry NineRide-preview-unsigned.ipa Payload)
-echo 'Unsigned preview IPA: dist/NineRide-preview-unsigned.ipa'
+# Supply a structurally valid ad-hoc signature for re-signing tools. This is not an installation identity.
+codesign --force --sign - --timestamp=none dist/Payload/NineRide.app
+codesign --verify --deep --strict dist/Payload/NineRide.app
+(cd dist && zip -qry NineRide-0.2.0-resign.ipa Payload)
+shasum -a 256 dist/NineRide-0.2.0-resign.ipa > dist/NineRide-0.2.0-resign.ipa.sha256
+# Corresponding source and relinkable object files for statically linked LGPL components.
+git archive --format=zip -o dist/NineRide-source.zip HEAD
+tar -czf dist/NineRide-relink-kit.tar.gz build/Build/Intermediates.noindex/NineRide.build/Release-iphoneos/NineRide.build/Objects-normal vendor/ffmpeg-iphoneos

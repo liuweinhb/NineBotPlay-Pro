@@ -1,13 +1,36 @@
-name: Build preview IPA
+name: Build and verify IPA
 on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
-      - run: bash scripts/build-ipa.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache@v4
         with:
-          name: NineRide-preview-unsigned
-          path: dist/NineRide-preview-unsigned.ipa
+          path: |
+            vendor/ffmpeg-iphoneos
+            vendor/ffmpeg-iphonesimulator
+          key: ffmpeg-7.1.1-arm64-ios17-v1
+      - name: Build MPEG-2 encoder
+        run: bash scripts/build-ffmpeg.sh
+      - name: Build device IPA
+        run: bash scripts/build-ipa.sh
+      - name: Test cold launch, pairing protocol and encoder
+        run: bash scripts/test-simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NineRide-0.2.0-build
+          path: |
+            dist/*.ipa
+            dist/*.sha256
+            dist/*.png
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.txt
+            dist/Tests.xcresult
+          if-no-files-found: error
