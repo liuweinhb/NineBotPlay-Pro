@@ -38,7 +38,18 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     var musicSnapshot = MusicSnapshot()
     var musicTheme: MusicTheme = .lyrics
     @Published private(set) var carPlayMusic: CarPlayMusicInfo?
-    @Published private(set) var carPlayMusicEnabled = false
+    @Published private var carPlayMusicMode: CarPlayMusicMode = .videoOnly
+    @Published private(set) var carPlayMusicFailures: [String] = []
+    @Published private(set) var carPlayMusicStatus: CarPlayMusicStatus?
+    var carPlayMusicEnabled: Bool { carPlayMusicMode.receivesMusic }
+    var canReconnectCarPlayForMusic: Bool {
+        guard isLocalCarPlayRunning, hasCarPlayFrame else { return false }
+        if case .requestFailed? = carPlayMusicStatus { return true }
+        return !carPlayMusicEnabled
+    }
+    var carPlayMusicDiagnostics: String {
+        (carPlayMusicFailures + [carPlayMusicStatus?.message].compactMap { $0 }).joined(separator: "\n")
+    }
     var carPlayAvailable: Bool { isLocalCarPlayRunning || hasCarPlayFrame }
     var reservedTop = SmallDisplay.defaultReservedTop {
         didSet { if oldValue != reservedTop { resetPicture() } }
@@ -91,18 +102,21 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
 
     func beginLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data? = nil,
                            vehicleIconLabel: String = CarPlayVehicleIcon.defaultLabel, receiveMusic: Bool) {
+        carPlayMusicFailures.removeAll()
         startLocalCarPlay(ssid: ssid, password: password, channel: channel, vehicleIcon: vehicleIcon,
-                          vehicleIconLabel: vehicleIconLabel, music: receiveMusic)
+                          vehicleIconLabel: vehicleIconLabel, music: receiveMusic ? .lyricsAndArtwork : .videoOnly)
     }
 
     func reconnectLocalCarPlayForMusic() {
-        guard let config = localCarPlayConfig, !carPlayMusicEnabled else { return }
+        guard canReconnectCarPlayForMusic, let config = localCarPlayConfig else { return }
+        let music: CarPlayMusicMode = carPlayMusicEnabled || !carPlayMusicFailures.isEmpty ? .lyrics : .lyricsAndArtwork
+        carPlayMusicFailures.removeAll()
         startLocalCarPlay(ssid: config.ssid, password: config.password, channel: config.wifiChannel,
-                          vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: true)
+                          vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: music)
     }
 
     private func startLocalCarPlay(ssid: String, password: String, channel: UInt8, vehicleIcon: Data?,
-                                   vehicleIconLabel: String, music: Bool) {
+                                   vehicleIconLabel: String, music: CarPlayMusicMode) {
         stopCarPlay()
         guard let address = ReceiverConfiguration.wifiIPv4Address() else {
             carPlayStatus = "请先将 iPhone 连到 Wi-Fi，再启动本机 CarPlay"
@@ -116,7 +130,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             let keys = try AirPlayCredentials()
             let local = LocalCarPlayReceiver(frames: phoneFrames)
             let probe = SameDeviceProbe()
-            probe.wantsMusic = music
+            probe.musicMode = music
             source = .carPlay
             localCarPlay = local
             localCarPlayProbe = probe
@@ -124,11 +138,16 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             localStartup = Date()
             lastWiFiCheck = .distantPast
             isLocalCarPlayRunning = true
-            carPlayMusicEnabled = music
+            carPlayMusicMode = music
+            if music.receivesMusic { carPlayMusicStatus = .connecting(music) }
             carPlayStatus = "正在通过 Wi-Fi 启动本机 CarPlay"
             probe.onMusic = { [weak self, weak probe] update in
                 guard let self, let probe, self.localCarPlayProbe === probe else { return }
                 self.carPlayMusic = update
+            }
+            probe.onMusicStatus = { [weak self, weak probe] status in
+                guard let self, let probe, self.localCarPlayProbe === probe else { return }
+                self.carPlayMusicStatus = status
             }
             local.onReady = { [weak self, weak local, weak probe] port in
                 guard let self, let local, let probe, self.localCarPlay === local else { return }
@@ -162,9 +181,12 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     }
 
     private func finishLocalCarPlay(message: String) {
-        if carPlayMusicEnabled, localStartup != nil, let config = localCarPlayConfig {
+        if carPlayMusicEnabled {
+            carPlayMusicFailures.append("\(carPlayMusicMode.rawValue)会话 · \(message)")
+        }
+        if let fallback = carPlayMusicMode.fallback, localStartup != nil, let config = localCarPlayConfig {
             startLocalCarPlay(ssid: config.ssid, password: config.password, channel: config.wifiChannel,
-                              vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: false)
+                              vehicleIcon: config.vehicleIcon, vehicleIconLabel: config.vehicleIconLabel, music: fallback)
         } else {
             stopCarPlay(message: message)
         }
@@ -203,7 +225,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         localCarPlayConfig = nil
         localStartup = nil
         isLocalCarPlayRunning = false
-        if carPlayMusicEnabled { carPlayMusicEnabled = false }
+        if carPlayMusicEnabled { carPlayMusicMode = .videoOnly }
+        if carPlayMusicStatus != nil { carPlayMusicStatus = nil }
         if carPlayMusic != nil { carPlayMusic = nil }
         carPlayFeed?.stop()
         carPlayFeed = nil

@@ -20,10 +20,13 @@ final class SameDeviceProbe {
     private var requested = false
     private var controlConnected = false
     private var expectsLocalControl = true
-    var wantsMusic = false
+    var musicMode: CarPlayMusicMode = .videoOnly
     var onMusic: ((CarPlayMusicInfo) -> Void)?
+    var onMusicStatus: ((CarPlayMusicStatus) -> Void)?
     private var music = CarPlayMusicInfo()
+    private var attemptedMusicSubscription = false
     private var subscribedToMusic = false
+    private var reportedMusicUpdate = false
     private var artworkSession: UInt8?
     private var artworkReceiver = CarPlayArtworkReceiver()
     private var earlyArtwork: (id: UInt8, image: UIImage?, receivedAt: TimeInterval)?
@@ -45,7 +48,7 @@ final class SameDeviceProbe {
                 guard let self, self.active, self.generation == run else { return }
                 do {
                     var parameters = Data([1, 5, 8, 0, 7, 0xd0, 0, 0xfa, 3, 3, 1, 0, 1])
-                    if self.wantsMusic { parameters.append(contentsOf: [12, 1, 2]) }
+                    if self.musicMode.requestsArtwork { parameters.append(contentsOf: [12, 1, 2]) }
                     let syn = IAP2Packet(control: 0x80, sequence: self.sequence, acknowledgement: 0, session: 0,
                                          payload: parameters)
                     try self.transport.send(syn.encoded())
@@ -69,10 +72,14 @@ final class SameDeviceProbe {
         } catch { finish(CWL("本机传输失败：{1}", [String(describing: error.localizedDescription)])) }
     }
     func stop() {
+        if active && subscribedToMusic {
+            try? send(IAP2Message(id: CarPlayMusicInfo.unsubscribeID, parameters: []))
+        }
         active = false; generation = UUID(); transport.stop(); transport.onData = nil; parser = IAP2Parser()
         identity = nil; configuration = nil; messageBytes = Data(); sequence = 0x10; acknowledgement = 0
         session = 1; lastPayloadSequence = nil; linked = false; authenticated = false; identified = false; requested = false; controlConnected = false
-        music = CarPlayMusicInfo(); subscribedToMusic = false; artworkSession = nil
+        music = CarPlayMusicInfo(); attemptedMusicSubscription = false; subscribedToMusic = false
+        reportedMusicUpdate = false; artworkSession = nil
         artworkReceiver = CarPlayArtworkReceiver(); earlyArtwork = nil
     }
     func didConnectControl() {
@@ -82,11 +89,16 @@ final class SameDeviceProbe {
     }
 
     func videoDidStart() {
-        guard active, wantsMusic, authenticated, identified, !subscribedToMusic else { return }
+        guard active, musicMode.receivesMusic, authenticated, identified, !attemptedMusicSubscription else { return }
         // Do not make the optional subscription a condition for video bring-up.
-        subscribedToMusic = true
-        do { try send(CarPlayMusicInfo.subscribe(artwork: artworkSession != nil)) }
-        catch { onLog?("未能订阅 CarPlay 媒体信息") }
+        attemptedMusicSubscription = true
+        do {
+            try send(CarPlayMusicInfo.subscribe(artwork: artworkSession != nil))
+            subscribedToMusic = true
+            onMusicStatus?(.requested(artwork: artworkSession != nil))
+        } catch {
+            onMusicStatus?(.requestFailed)
+        }
     }
     private func requestSession(_ configuration: ReceiverConfiguration) throws {
         let wifi = try AccessoryMessages.WiFi(ssid: configuration.ssid, password: configuration.password, channel: configuration.wifiChannel)
@@ -121,7 +133,7 @@ final class SameDeviceProbe {
                         let descriptors = stride(from: 10, to: packet.payload.count - 2, by: 3)
                         session = descriptors.first { packet.payload.byte($0 + 1) == 0 }
                             .map { packet.payload.byte($0) } ?? packet.payload.byte(10)
-                        if wantsMusic {
+                        if musicMode.requestsArtwork {
                             artworkSession = descriptors.first { packet.payload.byte($0 + 1) == 1 && packet.payload.byte($0 + 2) >= 2 }
                                 .map { packet.payload.byte($0) }
                         }
@@ -167,11 +179,15 @@ final class SameDeviceProbe {
             try send(IAP2Message(id: 0xaa03, parameters: [IAP2Parameter(id: 0, value: identity.sign(challenge: challenge))]))
         case 0xaa04: finish(CWL("iOS 拒绝了配件认证（0xAA04）"))
         case 0xaa05: authenticated = true; stage(CWL("iOS 已接受配件认证"))
-        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID, music: wantsMusic))
+        case 0x1d00: try send(AccessoryMessages.identification(name: configuration.name, deviceID: configuration.deviceID, music: musicMode.receivesMusic))
         case CarPlayMusicInfo.updateID:
             guard subscribedToMusic else { return }
             let now = ProcessInfo.processInfo.systemUptime
             if (try? music.apply(message, at: now)) != nil {
+                if !reportedMusicUpdate {
+                    reportedMusicUpdate = true
+                    onMusicStatus?(.receivedUpdate)
+                }
                 if let earlyArtwork, now - earlyArtwork.receivedAt < 5, music.artworkID == earlyArtwork.id {
                     music.artwork = earlyArtwork.image
                     self.earlyArtwork = nil
@@ -180,7 +196,7 @@ final class SameDeviceProbe {
             }
         case 0x1d02: identified = true; stage(CWL("iOS 已接受配件识别，正在等待 CarPlay 可用通知"))
         case 0x1d03:
-            let rejected = message.parameters.map { String(format: "%04X:%@", $0.id, $0.value.prefix(32).map { String(format: "%02X", $0) }.joined()) }.joined(separator: ",")
+            let rejected = message.parameters.map { String(format: "%04X", $0.id) }.joined(separator: ",")
             finish(CWL("iOS 拒绝了配件识别（0x1D03）：{1}", [String(describing: rejected)]))
         case 0x4300:
             guard authenticated, identified else { throw ProtocolError.malformed(CWL("认证或识别完成前收到 CarPlay 可用通知")) }

@@ -26,7 +26,7 @@ public enum AccessoryMessages {
         guard mac.count == 6 else { throw ProtocolError.malformed("accessory device ID") }
         var fields = [string(0, name), string(1, "CP-Receiver-1"), string(2, "OEM"), string(3, "SN000001"),
             string(4, "1.0.0"), string(5, "1.0.0"),
-            IAP2Parameter(id: 6, value: Data(music ? [0x43, 1, 0x50, 0] : [0x43, 1])),
+            IAP2Parameter(id: 6, value: Data(music ? [0x43, 1, 0x50, 0, 0x50, 2] : [0x43, 1])),
             IAP2Parameter(id: 7, value: Data(music ? [0x43, 0, 0x50, 1] : [0x43, 0])),
             IAP2Parameter(id: 8, value: Data([0])), IAP2Parameter(id: 9, value: Data([0, 0])),
             string(12, "en"), string(13, "en")]

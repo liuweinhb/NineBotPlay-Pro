@@ -297,8 +297,12 @@ struct CarPlayCastView: View {
     private var lyricsProjectionStatus: String? {
         guard wantsCarPlayLyrics else { return nil }
         guard session.isLocalCarPlayRunning else { return "请启动本机 CarPlay 以接收歌词。" }
-        guard session.carPlayMusicEnabled else { return "当前会话未启用歌词，可以重新连接后再试。" }
+        guard session.carPlayMusicEnabled else {
+            if session.carPlayMusicFailures.isEmpty { return "请重新连接以启用歌词。" }
+            return session.hasCarPlayFrame ? "歌词会话启动失败，已切到纯画面。" : "歌词会话启动失败，正在尝试纯画面。"
+        }
         guard session.hasCarPlayFrame else { return "等待 CarPlay 出画后接收歌词。" }
+        if case .requestFailed? = session.carPlayMusicStatus { return nil }
         guard phoneMusic.snapshot.hasTrack else { return "请在网易云或 QQ 音乐播放歌曲，等待播放器发送曲目信息。" }
         if !session.isRunning {
             if selectedVehicleID == nil { return "请先在「连接车机」中选择已配对的仪表。" }
@@ -313,7 +317,7 @@ struct CarPlayCastView: View {
         Section("音乐歌词") {
             if !wantsCarPlayLyrics {
                 Button("启用 CarPlay 歌词", systemImage: "music.note") { phoneMusic.source = .carPlay }
-            } else if session.isLocalCarPlayRunning && !session.carPlayMusicEnabled {
+            } else if session.canReconnectCarPlayForMusic {
                 Button("重新连接以接收歌词", systemImage: "arrow.clockwise") {
                     session.reconnectLocalCarPlayForMusic()
                 }
@@ -329,6 +333,17 @@ struct CarPlayCastView: View {
             .accessibilityIdentifier("projectCarPlayLyrics")
             if let status = lyricsProjectionStatus {
                 Text(status).font(.footnote).foregroundStyle(.secondary)
+            }
+            if wantsCarPlayLyrics, let status = session.carPlayMusicStatus {
+                Text(status.message).font(.footnote).foregroundStyle(.secondary)
+            }
+            if wantsCarPlayLyrics, let failure = session.carPlayMusicFailures.last {
+                Text(failure).font(.footnote).foregroundStyle(.secondary)
+            }
+            if wantsCarPlayLyrics, !session.carPlayMusicDiagnostics.isEmpty {
+                ShareLink(item: session.carPlayMusicDiagnostics) {
+                    Label("分享歌词诊断", systemImage: "square.and.arrow.up")
+                }
             }
         }
     }

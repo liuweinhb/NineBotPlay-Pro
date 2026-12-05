@@ -2,10 +2,44 @@ import Foundation
 import ImageIO
 import UIKit
 
+enum CarPlayMusicMode: String {
+    case videoOnly = "纯画面"
+    case lyrics = "歌词"
+    case lyricsAndArtwork = "歌词和封面"
+
+    var receivesMusic: Bool { self != .videoOnly }
+    var requestsArtwork: Bool { self == .lyricsAndArtwork }
+
+    var fallback: Self? {
+        switch self {
+        case .lyricsAndArtwork: return .lyrics
+        case .lyrics: return .videoOnly
+        case .videoOnly: return nil
+        }
+    }
+}
+
+enum CarPlayMusicStatus {
+    case connecting(CarPlayMusicMode)
+    case requested(artwork: Bool)
+    case receivedUpdate
+    case requestFailed
+
+    var message: String {
+        switch self {
+        case .connecting(let mode): return "正在连接（\(mode.rawValue)）"
+        case .requested(let artwork): return artwork ? "已发送曲目信息和封面订阅" : "已发送曲目信息订阅"
+        case .receivedUpdate: return "已收到曲目信息更新"
+        case .requestFailed: return "发送曲目信息订阅失败"
+        }
+    }
+}
+
 /// iAP2 NowPlayingUpdate fields, cross-checked with xcertplay's public implementation.
 struct CarPlayMusicInfo {
     static let subscribeID: UInt16 = 0x5000
     static let updateID: UInt16 = 0x5001
+    static let unsubscribeID: UInt16 = 0x5002
 
     var title = ""
     var artist = ""
