@@ -82,12 +82,12 @@ import Combine
         queue.async { [weak self] in
             let begin = Date(); var keyframe = ObjCBool(false)
             do {
-                let data = try encoder.encodeImage(image, keyframe: &keyframe)
+                let data = try encoder.encode(image, keyframe: &keyframe)
                 let duration = Int(Date().timeIntervalSince(begin) * 1000)
                 Task { @MainActor in
                     guard let self, self.epoch == generation, self.isRunning else { return }
                     self.encoding = false; self.encodeMilliseconds = duration
-                    guard let data, !data.isEmpty else { return }
+                    guard !data.isEmpty else { return }
                     self.frameIndex &+= 1
                     let packets = self.packetizer.packets(frame: data, timestamp: self.frameIndex * 100,
                         keyframe: keyframe.boolValue, mtu: self.connection.videoMTU)
@@ -113,3 +113,6 @@ import Combine
         connection.debugLogs.joined(separator: "\n")
     }
 }
+
+// Each encoder instance is confined to the serial encoding queue after initialization.
+extension NRMPEGEncoder: @unchecked Sendable {}

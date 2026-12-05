@@ -6,7 +6,7 @@ struct SmallScreenPacketizer {
     private(set) var sequence: UInt16 = 0
     var ssrc: UInt32 = 0
     mutating func packets(frame: Data, timestamp: UInt32, keyframe: Bool, mtu: Int) -> [Data] {
-        let header = 24
+        let header = 20
         guard mtu > header, mtu <= 512, !frame.isEmpty, frame.count <= 128_000 else { return [] }
         var packets: [Data] = []
         for offset in stride(from: 0, to: frame.count, by: mtu - header) {
@@ -16,10 +16,11 @@ struct SmallScreenPacketizer {
             packet.appendBE(sequence); sequence &+= 1
             packet.appendBE(timestamp); packet.appendBE(ssrc)
             packet.append(contentsOf: [0, 0, 0, 1])
-            // Official serializer returns eight bytes for its video-specific header.
+            // The official RTP header copies one 32-bit extension word and serializes it big-endian.
             let temporal = timestamp & 0x3ff
-            packet.append(contentsOf: [UInt8(temporal >> 8), UInt8(truncatingIfNeeded: temporal),
-                (first ? 0x10 : 0) | (last ? 0x08 : 0) | (keyframe ? 1 : 2), 0, 0, 0, 0, 0])
+            packet.append(contentsOf: [0,
+                (first ? 0x10 : 0) | (last ? 0x08 : 0) | (keyframe ? 1 : 2),
+                UInt8(truncatingIfNeeded: temporal), UInt8(temporal >> 8) | 4])
             packet.append(frame.subdata(in: offset..<end)); packets.append(packet)
         }
         return packets

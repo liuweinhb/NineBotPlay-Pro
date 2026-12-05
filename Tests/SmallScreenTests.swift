@@ -8,10 +8,15 @@ final class SmallScreenTests: XCTestCase {
             var packetizer = SmallScreenPacketizer()
             let packets = packetizer.packets(frame: frame, timestamp: 123, keyframe: true, mtu: mtu)
             XCTAssertTrue(packets.allSatisfy { $0.count <= mtu })
-            XCTAssertEqual(packets.reduce(Data()) { $0 + $1.dropFirst(24) }, frame)
+            XCTAssertEqual(packets.reduce(Data()) { $0 + $1.dropFirst(20) }, frame)
             XCTAssertEqual(packets.last![1] & 0x80, 0x80)
             XCTAssertTrue(packets.dropLast().allSatisfy { $0[1] & 0x80 == 0 })
         }
+    }
+    func testRecoveredHeaderByteOrder() {
+        var packetizer = SmallScreenPacketizer()
+        let packet = packetizer.packets(frame: Data([0xAB]), timestamp: 0x123, keyframe: true, mtu: 185).first!
+        XCTAssertEqual(Array(packet), [0x90,0xA0,0,0,0,0,1,0x23,0,0,0,0,0,0,0,1,0,0x19,0x23,5,0xAB])
     }
     func testMalformedFeedbackRejected() {
         for n in 0..<12 { XCTAssertNil(SmallScreenPacketizer.feedback(Data(repeating: 0, count: n))) }
@@ -31,7 +36,7 @@ final class SmallScreenTests: XCTestCase {
             UIColor.black.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 240, height: 320))
         }
         var output = Data(); var key = ObjCBool(false)
-        for _ in 0..<8 { if let data = try encoder.encodeImage(image.cgImage!, keyframe: &key) { output.append(data) } }
+        for _ in 0..<8 { let data = try encoder.encode(image.cgImage!, keyframe: &key); output.append(data) }
         XCTAssertNotNil(output.range(of: Data([0,0,1,0xB3])))
     }
 }
