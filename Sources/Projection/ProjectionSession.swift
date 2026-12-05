@@ -9,8 +9,8 @@ import Combine
     @Published private(set) var dropped = 0
     @Published private(set) var encodeMilliseconds = 0
     let connection = NinebotVehicleConnection()
-    var theme: DialTheme = .pulse
-    var speed: Int?
+    var configuration = DialConfiguration.preset(.pulse)
+    var snapshot = DialSnapshot()
     private var timer: Timer?
     private let queue = DispatchQueue(label: "NineRide.encoder", qos: .userInitiated)
     private var encoder: NRMPEGEncoder?
@@ -75,7 +75,9 @@ import Combine
         guard Date().timeIntervalSince(deadline) < 8 else { stop("仪表未确认小屏心跳，已停止发送；请导出诊断"); return }
         guard receiverResponded else { status = "等待仪表心跳确认"; return }
         guard !encoding, connection.videoQueueEmpty, let encoder else { dropped += 1; return }
-        let renderer = ImageRenderer(content: DialView(theme: theme, speed: speed, demo: false, connected: true))
+        var live = snapshot
+        live.demo = false // Sample vehicle values must never reach the instrument.
+        let renderer = ImageRenderer(content: DialView(configuration: configuration, snapshot: live))
         renderer.scale = 1; renderer.isOpaque = true
         guard let image = renderer.cgImage else { stop("无法生成表盘画面"); return }
         encoding = true; let generation = epoch
@@ -105,7 +107,7 @@ import Combine
         }
     }
     var diagnostics: String {
-        "NineRide 0.2.0 / iOS \(UIDevice.current.systemVersion)\n" +
+        "NineRide 0.3.0 / iOS \(UIDevice.current.systemVersion)\n" +
         "MZ MIX 2024 / dashboard 1.5.6 (user supplied)\n" +
         "session=\(status)\nBLE=\(connection.phase.rawValue)\n" +
         "MTU=\(connection.videoMTU) bytes=\(connection.videoBytesSent) frames=\(frames) skipped=\(dropped)\n" +

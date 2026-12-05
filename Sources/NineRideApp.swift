@@ -1,160 +1,219 @@
 import SwiftUI
-import CoreLocation
 
 @main struct NineRideApp: App {
     var body: some Scene { WindowGroup { HomeView().preferredColorScheme(.dark) } }
 }
 
-enum DialTheme: String, CaseIterable, Identifiable {
-    case pulse, track, glacier, daylight
-    var id: String { rawValue }
-    var title: String { switch self { case .pulse: return "电光脉冲"; case .track: return "赛道橙线"; case .glacier: return "冰川极简"; case .daylight: return "日光高对比" } }
-    var subtitle: String { switch self { case .pulse: return "青绿能量环 · 夜骑"; case .track: return "橙色分段尺 · 运动"; case .glacier: return "冰蓝大数字 · 专注"; case .daylight: return "白底黑字 · 日间" } }
-    var accent: Color { switch self { case .pulse: return Color(red: 0.25, green: 1, blue: 0.75); case .track: return .orange; case .glacier: return .cyan; case .daylight: return .black } }
-    var background: Color { self == .daylight ? .white : Color(red: 0.025, green: 0.04, blue: 0.06) }
-    var ink: Color { self == .daylight ? .black : .white }
-}
-
-struct DialView: View {
-    let theme: DialTheme
-    let speed: Int?
-    let demo: Bool
-    var connected: Bool = false
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack { Text("N / RIDE").fontWeight(.black); Spacer(); Image(systemName: demo ? "play.circle" : "location.fill") }
-                .font(.system(size: 14)).foregroundStyle(theme.accent)
-            ZStack {
-                if theme == .pulse {
-                    Circle().trim(from: 0.12, to: 0.88).stroke(theme.accent.opacity(0.2), style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(90))
-                    Circle().trim(from: 0.12, to: 0.12 + 0.76 * min(Double(speed ?? 0) / 80, 1)).stroke(theme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .round)).rotationEffect(.degrees(90))
-                }
-                VStack(spacing: -2) {
-                    Text(speed.map(String.init) ?? "—").font(.system(size: 78, weight: .black, design: .rounded)).monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
-                    Text("km/h").font(.system(size: 18, weight: .semibold)).foregroundStyle(theme.accent)
-                }
-            }.frame(height: 166)
-            if theme == .track {
-                HStack(spacing: 4) { ForEach(0..<12) { i in RoundedRectangle(cornerRadius: 2).fill(i < (speed ?? 0) / 7 ? theme.accent : theme.accent.opacity(0.15)).frame(height: 9) } }
-            } else { Rectangle().fill(theme.accent.opacity(0.5)).frame(height: 2) }
-            HStack {
-                VStack(alignment: .leading, spacing: 4) { Text("车辆电量").font(.system(size: 14)); Text(demo ? "86 %" : "— %").font(.system(size: 25, weight: .bold, design: .rounded)) }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 4) { Text("电压").font(.system(size: 14)); Text(demo ? "72.6 V" : "— V").font(.system(size: 25, weight: .bold, design: .rounded)) }
-            }
-            Text(demo ? "演示数据" : (connected ? "GPS 速度 · 车辆电量未接入" : "GPS 速度 · 车辆未连接")).font(.system(size: 12, weight: .medium)).foregroundStyle(theme.ink.opacity(0.65))
-        }.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
-            .frame(width: 240, height: 320).foregroundStyle(theme.ink).background(theme.background)
-    }
-}
-
-final class SpeedLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var speed: Int?
-    @Published var status = "尚未启用定位"
-    private let manager = CLLocationManager()
-    private var wantsUpdates = false
-    private var lastFix: Date?
-    private var timer: Timer?
-    override init() { super.init(); manager.delegate = self; manager.desiredAccuracy = kCLLocationAccuracyBest }
-    func start() {
-        wantsUpdates = true
-        manager.requestWhenInUseAuthorization()
-        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways { manager.startUpdatingLocation(); status = "正在获取 GPS" }
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            guard let self = self, let date = self.lastFix, Date().timeIntervalSince(date) > 10 else { return }
-            self.speed = nil; self.status = "GPS 信号已过期"
-        }
-    }
-    func stop() { wantsUpdates = false; manager.stopUpdatingLocation(); timer?.invalidate(); timer = nil; speed = nil; status = "定位已暂停" }
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        switch manager.authorizationStatus {
-        case .authorizedAlways, .authorizedWhenInUse: if wantsUpdates { manager.startUpdatingLocation(); status = "正在获取 GPS" }
-        case .denied, .restricted: speed = nil; status = "请在系统设置中允许定位"
-        default: break
-        }
-    }
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let fix = locations.last, abs(fix.timestamp.timeIntervalSinceNow) < 10, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy < 50, fix.speed >= 0 else { speed = nil; status = "等待有效 GPS 信号"; return }
-        lastFix = fix.timestamp; speed = Int((fix.speed * 3.6).rounded()); status = "GPS 已更新"
-    }
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { speed = nil; status = "定位暂不可用" }
-}
-
 struct HomeView: View {
-    @AppStorage("dialTheme") private var selected = DialTheme.pulse.rawValue
-    @StateObject private var location = SpeedLocation()
+    @StateObject private var settings = DialSettings()
+    @StateObject private var telemetry = RideTelemetry()
     @StateObject private var session = ProjectionSession()
     @State private var demo = true
     @State private var demoSpeed = 36.0
+    @State private var showEditor = false
     @State private var showInfo = false
+    @State private var showReset = false
     @Environment(\.scenePhase) private var phase
-    private var theme: DialTheme { DialTheme(rawValue: selected) ?? .pulse }
+    private var preview: DialSnapshot {
+        if !demo { return telemetry.snapshot }
+        var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 6) { Text("让每一眼，都清晰。").font(.title2.bold()); Text("MZ MIX 2024  /  2.4 英寸").font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 22) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("小屏，也有自己的个性。").font(.title3.bold())
+                            Text("MZ MIX 2024  ·  240 × 320").font(.caption).foregroundStyle(.secondary)
+                        }
                         Spacer()
-                        Button { showInfo = true } label: { Image(systemName: "info.circle").font(.title2) }.accessibilityLabel("适配说明")
+                        Button { showInfo = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("适配说明")
                     }
-                    VStack(spacing: 16) {
-                        HStack { Label(demo ? "主题预览" : "GPS 预览", systemImage: "circle.inset.filled"); Spacer(); Text("240 × 320") }.font(.caption).foregroundStyle(.secondary)
-                        DialView(theme: theme, speed: demo ? Int(demoSpeed) : location.speed, demo: demo, connected: session.connection.phase == .active)
-                            .clipShape(RoundedRectangle(cornerRadius: 20))
-                            .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.15)))
-                            .shadow(color: theme.accent.opacity(0.12), radius: 24)
-                            .frame(maxWidth: .infinity)
-                        Toggle("演示模式", isOn: $demo)
-                        if demo { Slider(value: $demoSpeed, in: 0...80, step: 1).accessibilityLabel("演示速度") }
-                        else { Text(location.status).font(.caption).foregroundStyle(.secondary) }
-                    }.padding(20).background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 28))
-                    Text("选择你的风格").font(.headline)
-                    ForEach(DialTheme.allCases) { item in
-                        Button { withAnimation(.easeInOut(duration: 0.2)) { selected = item.rawValue } } label: {
-                            HStack(spacing: 14) {
-                                RoundedRectangle(cornerRadius: 12).fill(item.accent).frame(width: 44, height: 44).overlay(Image(systemName: item == .daylight ? "sun.max.fill" : "bolt.fill").foregroundStyle(.black))
-                                VStack(alignment: .leading, spacing: 5) { Text(item.title).font(.headline).foregroundStyle(.white); Text(item.subtitle).font(.caption).foregroundStyle(.secondary) }
-                                Spacer()
-                                Image(systemName: theme == item ? "checkmark.circle.fill" : "circle").foregroundStyle(theme == item ? item.accent : .gray)
-                            }.padding(14).background(theme == item ? item.accent.opacity(0.09) : Color.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
-                        }.buttonStyle(.plain)
+                    previewCard
+                    HStack {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("8 种构图，自由定义").font(.headline)
+                            Text("横向滑动选择 · 每套单独保存内容").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
                     }
-                    NavigationLink {
-                        ConnectionView(connection: session.connection, session: session)
-                    } label: {
-                        HStack {
-                            Image(systemName: "antenna.radiowaves.left.and.right").font(.title2)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("连接车辆").font(.headline)
-                                Text(session.isRunning ? session.status : "蓝牙配对 · 小屏投屏 · 连接诊断").font(.caption).foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(DialTheme.allCases) { theme in
+                                Button { settings.choose(theme) } label: {
+                                    VStack(alignment: .leading, spacing: 9) {
+                                        DialView(configuration: .preset(theme), snapshot: .sample)
+                                            .scaleEffect(0.5).frame(width: 120, height: 160).clipped().clipShape(RoundedRectangle(cornerRadius: 12))
+                                            .accessibilityHidden(true)
+                                        HStack(spacing: 3) {
+                                            Text(theme.title).font(.caption.bold())
+                                            if theme == settings.configuration.theme { Image(systemName: "checkmark.circle.fill").font(.caption) }
+                                        }.foregroundStyle(theme == settings.configuration.theme ? settings.configuration.accent.color : .white)
+                                    }.padding(10).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+                                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(theme == settings.configuration.theme ? settings.configuration.accent.color : .clear, lineWidth: 1.5))
+                                }.buttonStyle(.plain).accessibilityIdentifier("theme.\(theme.rawValue)")
                             }
-                            Spacer(); Image(systemName: "chevron.right")
-                        }.padding(18).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-                    }.accessibilityIdentifier("connectVehicle")
-                    Text("独立开发 · 实验版 0.2.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-
+                        }.padding(2)
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack { Text("本次骑行").font(.headline); Spacer(); Text(telemetry.recording ? "记录中" : "已暂停").font(.caption).foregroundStyle(.secondary) }
+                        HStack {
+                            Text(telemetry.snapshot.value(.trip, custom: "") + " km").font(.title2.bold()).monospacedDigit()
+                            Spacer(); Text(telemetry.snapshot.value(.duration, custom: "")).font(.title2.bold()).monospacedDigit()
+                        }
+                        HStack {
+                            Button(telemetry.recording ? "暂停记录" : "开始 / 继续记录") {
+                                if telemetry.recording { telemetry.pauseRide() }
+                                else { demo = false; telemetry.startRide() }
+                            }.buttonStyle(.borderedProminent)
+                            Spacer(); Button("清零", role: .destructive) { showReset = true }
+                        }
+                        Text("仅前台累计；定位无效的路段不会估算里程。进入后台自动暂停。").font(.caption).foregroundStyle(.secondary)
+                    }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
+                    Text("独立开发 · 实验版 0.3.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }.padding(20)
             }.background(Color(red: 0.035, green: 0.045, blue: 0.065))
                 .navigationTitle("九号出行").navigationBarTitleDisplayMode(.inline)
-                .onAppear { session.theme = theme }
-                .onChange(of: selected) { _, _ in session.theme = theme }
-                .onReceive(location.$speed) { session.speed = $0 }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink { ConnectionView(connection: session.connection, session: session) } label: {
+                            Label("连接", systemImage: "antenna.radiowaves.left.and.right")
+                        }.accessibilityIdentifier("connectVehicle")
+                    }
+                }
+                .tint(settings.configuration.accent.color)
+                .onAppear {
+                    session.configuration = settings.configuration
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
+                    #endif
+                }
+                .onChange(of: settings.configuration) { _, config in session.configuration = config }
+                .onReceive(telemetry.$snapshot) { session.snapshot = $0 }
                 .onChange(of: session.isRunning) { _, running in
                     UIApplication.shared.isIdleTimerDisabled = running
-                    if running { demo = false; location.start() }
+                    if running { demo = false; telemetry.enable() }
                 }
-                .tint(theme == .daylight ? .cyan : theme.accent)
-                .onChange(of: demo) { _, value in if value { location.stop() } else { location.start() } }
-                .onChange(of: phase) { _, value in if value == .active && !demo { location.start() } else if value == .background { location.stop(); if session.isRunning { session.stop("应用进入后台，已暂停投屏") } } }
-                .sheet(isPresented: $showInfo) {
-                    NavigationStack { List {
-                        Section("你的设备") { Text("九号 MZ MIX 2024"); Text("仪表固件 1.5.6"); Text("iOS 27 及以上 · 尚待实机验证") }
-                        Section("当前版本") { Text("四套原生表盘、主题记忆、前台 GPS、蓝牙扫描和车主配对、诊断导出。"); Text("电量和电压仅在演示模式显示样例值。") }
-                        Section("投屏适配") { Text("已接入本机蓝牙认证、MPEG-2 软件编码、实验性 RTP 分包和心跳。尚未完成 MZ MIX 1.5.6 实车验证；暂不支持后台投屏、车辆电量读取、跨 App 镜像和自动导航。") }
-                        Section { Text("独立开发项目，与九号官方无关联。") }
-                    }.navigationTitle("适配说明").toolbar { Button("完成") { showInfo = false } } }
+                .onChange(of: demo) { _, value in
+                    if !value { telemetry.enable() }
+                    else if !session.isRunning { telemetry.disable() }
+                }
+                .onChange(of: phase) { _, value in
+                    if value == .active && !demo { telemetry.enable() }
+                    else if value == .background {
+                        telemetry.disable()
+                        if session.isRunning { session.stop("应用进入后台，已暂停投屏") }
+                    }
+                }
+                .sheet(isPresented: $showEditor) { DialEditor(settings: settings, snapshot: preview) }
+                .sheet(isPresented: $showInfo) { info }
+                .alert("清零本次骑行？", isPresented: $showReset) {
+                    Button("取消", role: .cancel) {}
+                    Button("清零", role: .destructive) { telemetry.resetRide() }
+                } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
+        }
+    }
+    private var previewCard: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Text(settings.configuration.theme.title).font(.headline)
+                Spacer(); Text(demo ? "演示预览" : "实时数据").font(.caption).foregroundStyle(.secondary)
+            }
+            DialView(configuration: settings.configuration, snapshot: preview)
+                .clipShape(RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.15)))
+                .frame(maxWidth: .infinity).accessibilityIdentifier("dialPreview")
+            Button { showEditor = true } label: {
+                Label("自定义显示内容", systemImage: "slider.horizontal.3").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 5)
+            }.buttonStyle(.borderedProminent).accessibilityIdentifier("editContents")
+            Toggle("演示模式", isOn: $demo).font(.subheadline)
+            if demo { Slider(value: $demoSpeed, in: 0...80, step: 1).accessibilityLabel("演示速度") }
+            else { Text(telemetry.status).font(.caption).foregroundStyle(.secondary) }
+        }.padding(18).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 26))
+    }
+    private var info: some View {
+        NavigationStack {
+            List {
+                Section("你的设备") { Text("MZ MIX 2024 · 仪表 1.5.6"); Text("240 × 320 · 实车兼容性待验证") }
+                Section("自由定义") { Text("8 套不同布局，主内容任选，副内容最多 3 项。配置按主题保存，手机预览和投屏使用同一渲染器。"); Text("手机电量和车辆电量是不同的数据源。车辆电量、电压、功率尚未接入，实时模式显示 —。") }
+                Section("当前限制") { Text("投屏链路仍属实验性；暂不支持自动导航、跨 App 镜像和后台投屏。里程与时长仅为本次前台记录，结束 App 后不保留。"); Text("LiveContainer 提示数据文件夹未创建时，请在应用设置的容器中创建数据文件夹并设为默认。") }
+            }.navigationTitle("关于九号出行").toolbar { Button("完成") { showInfo = false } }
+        }
+    }
+    #if DEBUG
+    @MainActor private func exportThemes() {
+        let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("ThemePreviews")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for theme in DialTheme.allCases {
+                let renderer = ImageRenderer(content: DialView(configuration: .preset(theme), snapshot: .sample)); renderer.scale = 3
+                guard let png = renderer.uiImage?.pngData() else { continue }
+                try png.write(to: directory.appendingPathComponent(theme.rawValue + ".png"))
+                var alternate = DialConfiguration.preset(theme); alternate.primary = .custom; alternate.customText = "骑行自由探索城市边界"; alternate.secondary = [.vehicleBattery, .voltage, .power]
+                let stress = ImageRenderer(content: DialView(configuration: alternate, snapshot: DialSnapshot())); stress.scale = 3
+                try stress.uiImage?.pngData()?.write(to: directory.appendingPathComponent(theme.rawValue + "-unknown.png"))
+            }
+        } catch { print("Theme export failed: \(error)") }
+    }
+    #endif
+}
+
+struct DialEditor: View {
+    @ObservedObject var settings: DialSettings
+    let snapshot: DialSnapshot
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmReset = false
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack { Spacer(); DialView(configuration: settings.configuration, snapshot: snapshot).clipShape(RoundedRectangle(cornerRadius: 14)); Spacer() }
+                        .listRowBackground(Color.clear).accessibilityHidden(true)
+                }
+                Section("主显示内容") {
+                    Picker("主内容", selection: Binding(get: { settings.configuration.primary }, set: { settings.setPrimary($0) })) {
+                        ForEach(DialField.allCases) { field in Text(field.title + (field.unavailable ? " · 待接入" : "")).tag(field) }
+                    }.accessibilityIdentifier("primaryPicker")
+                    Text(settings.configuration.primary.source).font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
+                    ForEach(Array(settings.configuration.secondary.enumerated()), id: \.element) { index, field in
+                        HStack {
+                            Text("\(index + 1)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(field.title).font(.subheadline)
+                            Spacer()
+                            Button { settings.move(field, by: -1) } label: { Image(systemName: "arrow.up") }.disabled(index == 0).accessibilityLabel("上移" + field.title)
+                            Button { settings.move(field, by: 1) } label: { Image(systemName: "arrow.down") }.disabled(index == settings.configuration.secondary.count - 1).accessibilityLabel("下移" + field.title)
+                            Button(role: .destructive) { settings.toggle(field) } label: { Image(systemName: "minus.circle") }.accessibilityLabel("移除" + field.title)
+                        }.buttonStyle(.borderless)
+                    }
+                    if settings.configuration.secondary.isEmpty { Text("仅显示主内容").foregroundStyle(.secondary) }
+                    Menu {
+                        ForEach(DialField.allCases.filter { $0 != settings.configuration.primary && !settings.configuration.secondary.contains($0) }) { field in
+                            Button(field.title + (field.unavailable ? " · 待接入" : "")) { settings.toggle(field) }
+                        }
+                    } label: { Label("添加副信息", systemImage: "plus.circle") }
+                        .disabled(settings.configuration.secondary.count >= 3).accessibilityIdentifier("addField")
+                } header: { Text("副信息 · \(settings.configuration.secondary.count)/3") }
+                footer: { Text("顺序决定画面上的位置。双区布局会突出第一项副信息；四宫格按顺序排布。") }
+                Section("文字与色彩") {
+                    if settings.configuration.primary == .custom || settings.configuration.secondary.contains(.custom) {
+                        TextField("自定义文字", text: Binding(get: { settings.configuration.customText }, set: { settings.configuration.customText = String($0.replacingOccurrences(of: "\n", with: " ").prefix(12)) }))
+                            .accessibilityIdentifier("customText")
+                        Text("最多 12 个字符").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Toggle("显示项目名称", isOn: $settings.configuration.showLabels)
+                    Picker("强调色", selection: $settings.configuration.accent) { ForEach(DialAccent.allCases) { Text($0.title).tag($0) } }
+                }
+                Section {
+                    Text("修改立即保存到当前主题，投屏时同步生效。灰色 — 表示数据不可用，不会填入演示值。").font(.caption).foregroundStyle(.secondary)
+                    Button("恢复此主题默认配置", role: .destructive) { confirmReset = true }
+                }
+            }.navigationTitle("自定义显示").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("完成") { dismiss() }.accessibilityIdentifier("finishEditing") }
+                .tint(settings.configuration.accent.color)
+                .confirmationDialog("恢复当前主题默认配置？", isPresented: $confirmReset, titleVisibility: .visible) {
+                    Button("恢复默认", role: .destructive) { settings.reset() }
                 }
         }
     }
