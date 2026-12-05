@@ -44,7 +44,7 @@ struct SlidingDock: View {
     var body: some View {
         GeometryReader { geometry in
             let slot = (geometry.size.width - 2 * inset) / CGFloat(pages.count)
-            dockGlass(slotWidth: slot)
+            glassSurfaces(slotWidth: slot)
                 .overlay { dockLabels(slotWidth: slot) }
                 .contentShape(Capsule())
                 .highPriorityGesture(touchGesture(slotWidth: slot))
@@ -56,21 +56,12 @@ struct SlidingDock: View {
         .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder private func dockGlass(slotWidth: CGFloat) -> some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
-            GlassEffectContainer(spacing: 0) {
-                glassSurfaces(slotWidth: slotWidth)
-            }
-        } else {
-            glassSurfaces(slotWidth: slotWidth)
-        }
-    }
-
     private func glassSurfaces(slotWidth: CGFloat) -> some View {
         ZStack {
-            Color.clear
+            Capsule()
+                .fill(reduceTransparency ? AnyShapeStyle(Color(white: 0.16)) : AnyShapeStyle(.ultraThinMaterial))
                 .frame(height: itemHeight + 2 * inset)
-                .modifier(DockGlass())
+                .overlay { Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.5) }
                 .allowsHitTesting(false)
 
             lens(slotWidth: slotWidth)
@@ -82,7 +73,7 @@ struct SlidingDock: View {
         .frame(height: itemHeight + 2 * inset)
     }
 
-    // Keep the text outside the glass container so it stays sharp.
+    // Draw text above the material and highlight.
     private func dockLabels(slotWidth: CGFloat) -> some View {
         let index = slotWidth > 0 ? Int((lensOffset(slotWidth: slotWidth) / slotWidth).rounded()) : selection.rawValue
         return HStack(spacing: 0) {
@@ -93,20 +84,11 @@ struct SlidingDock: View {
         .padding(inset)
     }
 
-    @ViewBuilder private func lens(slotWidth: CGFloat) -> some View {
+    private func lens(slotWidth: CGFloat) -> some View {
         let lifted = touch != nil && !reduceMotion
-        let width = slotWidth + (lifted ? 8 : 0)
-        let height = itemHeight + (lifted ? 8 : 0)
-        if #available(iOS 26.0, *), !reduceTransparency {
-            // Let the native material draw the only edge, at its final size.
-            Color.clear
-                .frame(width: width, height: height)
-                .glassEffect(.clear.tint(accent.opacity(touch == nil ? 0.055 : 0.14)).interactive(), in: Capsule())
-        } else {
-            Capsule()
-                .fill(.primary.opacity(touch == nil ? 0.15 : 0.22))
-                .frame(width: width, height: height)
-        }
+        return Capsule()
+            .fill(.primary.opacity(touch == nil ? 0.15 : 0.22))
+            .frame(width: slotWidth + (lifted ? 8 : 0), height: itemHeight + (lifted ? 8 : 0))
     }
 
     private func lensOffset(slotWidth: CGFloat) -> CGFloat {

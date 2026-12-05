@@ -28,7 +28,7 @@ final class LaunchTests: XCTestCase {
     func testColdLaunchAndVehiclePage() {
         let app = XCUIApplication(); app.launch()
         XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 15))
-        let link = app.buttons["connectVehicle"]
+        let link = dockButton(in: app, title: "连接车机", fallback: "connectVehicle")
         for _ in 0..<5 { if link.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(link.waitForExistence(timeout: 5)); link.tap()
         XCTAssertTrue(app.navigationBars["连接车辆"].waitForExistence(timeout: 5))
@@ -36,23 +36,27 @@ final class LaunchTests: XCTestCase {
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; add(attachment)
         app.terminate(); app.launch()
         XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 10))
-        let carPlay = app.buttons["carPlayDock"]
+        let carPlay = dockButton(in: app, title: "CarPlay", fallback: "carPlayDock")
         XCTAssertTrue(carPlay.isHittable)
         carPlay.tap()
         XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["carWithinAddress"].exists)
-        let home = app.buttons["homeDock"]
+        let home = dockButton(in: app, title: "首页", fallback: "homeDock")
         let carPlayCenter = carPlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let connectionCenter = link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let homeCenter = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        carPlayCenter.press(forDuration: 0.08, thenDragTo: connectionCenter)
+        carPlayCenter.press(forDuration: 0.55, thenDragTo: connectionCenter)
         XCTAssertTrue(app.navigationBars["连接车辆"].waitForExistence(timeout: 5))
-        connectionCenter.press(forDuration: 0.08, thenDragTo: homeCenter)
+        connectionCenter.press(forDuration: 0.55, thenDragTo: homeCenter)
         XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 5))
         homeCenter.press(forDuration: 0.55, thenDragTo: carPlayCenter)
         XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["carWithinAddress"].exists)
         home.tap()
         XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 5))
+    }
+    private func dockButton(in app: XCUIApplication, title: String, fallback: String) -> XCUIElement {
+        let system = app.tabBars.buttons[title].firstMatch
+        return system.exists ? system : app.buttons[fallback]
     }
 }

@@ -23,34 +23,7 @@ struct HomeView: View {
         var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
     }
     var body: some View {
-        VStack(spacing: 0) {
-            TabView(selection: $dockSelection) {
-                NavigationStack {
-                    dashboardHome
-                        .toolbar(.hidden, for: .tabBar)
-                }.tag(DockPage.home)
-                NavigationStack {
-                    ConnectionView(connection: session.connection, session: session)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar(.hidden, for: .tabBar)
-                }.tag(DockPage.connection)
-                NavigationStack {
-                    CarPlayCastView(session: session) { openDock(.connection) }
-                        .toolbar(.hidden, for: .tabBar)
-                }.tag(DockPage.carPlay)
-            }
-            .clipped()
-
-            SlidingDock(selection: dockSelection, accent: settings.configuration.accent.color, onSelect: openDock)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 6)
-                .background {
-                    LinearGradient(colors: [Color(red: 0.08, green: 0.09, blue: 0.12),
-                                            Color(red: 0.035, green: 0.045, blue: 0.065)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .ignoresSafeArea(edges: .bottom)
-                }
-        }
+        navigationTabs
         .tint(settings.configuration.accent.color)
         .onAppear {
             session.configuration = settings.configuration
@@ -96,6 +69,48 @@ struct HomeView: View {
             Button("取消", role: .cancel) {}
             Button("清零", role: .destructive) { telemetry.resetRide() }
         } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
+    }
+
+    @ViewBuilder private var navigationTabs: some View {
+        if #available(iOS 26.0, *) {
+            // The system tab bar owns the pressed lens, refraction, and release.
+            dockTabs(systemBar: .automatic)
+                .tabBarMinimizeBehavior(.never)
+        } else {
+            VStack(spacing: 0) {
+                dockTabs(systemBar: .hidden).clipped()
+                SlidingDock(selection: dockSelection, accent: settings.configuration.accent.color, onSelect: openDock)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 6)
+                    .background(Color(red: 0.035, green: 0.045, blue: 0.065).ignoresSafeArea(edges: .bottom))
+            }
+        }
+    }
+
+    private func dockTabs(systemBar: Visibility) -> some View {
+        TabView(selection: $dockSelection) {
+            NavigationStack {
+                dashboardHome
+                    .toolbar(systemBar, for: .tabBar)
+            }
+            .tabItem { Label(DockPage.home.title, systemImage: DockPage.home.icon) }
+            .tag(DockPage.home)
+
+            NavigationStack {
+                ConnectionView(connection: session.connection, session: session)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(systemBar, for: .tabBar)
+            }
+            .tabItem { Label(DockPage.connection.title, systemImage: DockPage.connection.icon) }
+            .tag(DockPage.connection)
+
+            NavigationStack {
+                CarPlayCastView(session: session) { openDock(.connection) }
+                    .toolbar(systemBar, for: .tabBar)
+            }
+            .tabItem { Label(DockPage.carPlay.title, systemImage: DockPage.carPlay.icon) }
+            .tag(DockPage.carPlay)
+        }
     }
 
     private var dashboardHome: some View {
@@ -150,7 +165,7 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.4.5").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.4.6").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))
@@ -297,24 +312,6 @@ struct DialEditor: View {
                 .confirmationDialog("恢复当前主题默认配置？", isPresented: $confirmReset, titleVisibility: .visible) {
                     Button("恢复默认", role: .destructive) { settings.reset() }
                 }
-        }
-    }
-}
-
-/// Native Liquid Glass on iOS 26+, with a material fallback for older systems.
-struct DockGlass: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !reduceTransparency {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content
-                .background {
-                    if reduceTransparency { Capsule().fill(Color(white: 0.16)) }
-                    else { Capsule().fill(.ultraThinMaterial) }
-                }
-                .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
         }
     }
 }
