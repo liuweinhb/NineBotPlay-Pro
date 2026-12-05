@@ -1,0 +1,13 @@
+name: Build preview IPA
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: bash scripts/build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NineRide-preview-unsigned
+          path: dist/NineRide-preview-unsigned.ipa

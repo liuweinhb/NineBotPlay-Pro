@@ -1,0 +1,22 @@
+name: NineRide
+options:
+  bundleIdPrefix: local.nineride
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  NineRide:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.nineride.app
+        PRODUCT_NAME: NineRide
+        SWIFT_VERSION: '5.0'
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 九号出行
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: 用于在仪表预览中显示 GPS 速度。
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        TARGETED_DEVICE_FAMILY: '1'
+        MARKETING_VERSION: '0.1.0'
+        CURRENT_PROJECT_VERSION: '1'
