@@ -44,7 +44,8 @@ struct SlidingDock: View {
     var body: some View {
         GeometryReader { geometry in
             let slot = (geometry.size.width - 2 * inset) / CGFloat(pages.count)
-            dock(slotWidth: slot)
+            dockGlass(slotWidth: slot)
+                .overlay { dockLabels(slotWidth: slot) }
                 .contentShape(Capsule())
                 .highPriorityGesture(touchGesture(slotWidth: slot))
                 .animation(reduceMotion ? nil : .snappy(duration: 0.27), value: selection)
@@ -54,17 +55,17 @@ struct SlidingDock: View {
         .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder private func dock(slotWidth: CGFloat) -> some View {
+    @ViewBuilder private func dockGlass(slotWidth: CGFloat) -> some View {
         if #available(iOS 26.0, *), !reduceTransparency {
             GlassEffectContainer(spacing: 0) {
-                dockContents(slotWidth: slotWidth)
+                glassSurfaces(slotWidth: slotWidth)
             }
         } else {
-            dockContents(slotWidth: slotWidth)
+            glassSurfaces(slotWidth: slotWidth)
         }
     }
 
-    private func dockContents(slotWidth: CGFloat) -> some View {
+    private func glassSurfaces(slotWidth: CGFloat) -> some View {
         ZStack(alignment: .leading) {
             Capsule()
                 .fill(.clear)
@@ -77,13 +78,18 @@ struct SlidingDock: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
 
-            HStack(spacing: 0) {
-                ForEach(pages, id: \.self) { page in
-                    button(page).frame(width: slotWidth)
-                }
-            }
-            .padding(inset)
         }
+    }
+
+    // Use a foreground overlay so the glass's shared sampling region only
+    // refracts the page beneath it and does not sample the dock labels.
+    private func dockLabels(slotWidth: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            ForEach(pages, id: \.self) { page in
+                button(page).frame(width: slotWidth)
+            }
+        }
+        .padding(inset)
     }
 
     private func lens(slotWidth: CGFloat) -> some View {
