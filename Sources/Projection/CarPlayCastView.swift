@@ -80,7 +80,7 @@ struct CarPlayCastView: View {
                 } else {
                     Button("前往连接车机", action: openConnection)
                 }
-                Text("按比例显示在状态栏下方。本机预览可触控，仪表输出为 240 × 320。").font(.footnote).foregroundStyle(.secondary)
+                Text("仪表顶部保留 \(session.reservedTop) px。画面按比例排在状态区下方，输出仍为 240 × 320。本机预览可触控。").font(.footnote).foregroundStyle(.secondary)
             }
 
             Section {

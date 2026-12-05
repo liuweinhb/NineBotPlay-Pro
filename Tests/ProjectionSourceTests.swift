@@ -38,6 +38,41 @@ final class ProjectionSourceTests: XCTestCase {
         }
     }
 
+    @MainActor func testCarPlayPortraitFitsBelowEntireReservedArea() throws {
+        for reserved in SmallDisplay.clearance {
+            let height = ReceiverConfiguration.height(reservedTop: reserved)
+            XCTAssertGreaterThanOrEqual(height, 320)
+            XCTAssertEqual(height % 2, 0)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let picture = UIGraphicsImageRenderer(size: CGSize(width: 320, height: height), format: format).image { ctx in
+                UIColor.white.setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: 320, height: height))
+            }
+            let frame = try XCTUnwrap(SmallDisplay.compose(picture, reservedTop: reserved, fill: false).cgImage)
+            XCTAssertEqual(frame.width, 240)
+            XCTAssertEqual(frame.height, 320)
+            XCTAssertTrue(row(frame, y: reserved - 1, equals: 0))
+            XCTAssertFalse(row(frame, y: reserved + 2, equals: 0))
+        }
+    }
+
+    func testLocalCarPlayDecodesWholeAccessUnits() throws {
+        let units = try AnnexB.units(in: Self.videoFixtures[0])
+        let decoder = try XCTUnwrap(NRCarPlayDecoder(hevc: false))
+        var accessUnit = Data()
+        var last: CGImage?
+        for nalu in units {
+            accessUnit.append(contentsOf: [0, 0, 0, 1])
+            accessUnit.append(nalu)
+            if let byte = nalu.first, [1, 5].contains(byte & 31) {
+                last = decoder.decodeAccessUnit(accessUnit) ?? last
+                accessUnit.removeAll(keepingCapacity: true)
+            }
+        }
+        XCTAssertEqual(try XCTUnwrap(last).width, 240)
+    }
+
     private func row(_ image: CGImage, y: Int, equals level: UInt8) -> Bool {
         guard let row = image.cropping(to: CGRect(x: 0, y: y, width: image.width, height: 1)) else { return false }
         var pixels = [UInt8](repeating: 0, count: image.width * 4)

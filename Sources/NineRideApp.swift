@@ -33,6 +33,7 @@ struct HomeView: View {
             if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
+            if ProcessInfo.processInfo.arguments.contains("--verify-white-controls") { settings.configuration.accent = .white }
             #endif
         }
         .onChange(of: settings.configuration) { _, config in

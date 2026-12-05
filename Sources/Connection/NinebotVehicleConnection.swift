@@ -156,6 +156,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private var pendingRePair: NinebotVehicle?
     private var autoPairOnPrecomm = false
     private var rePairScanTargetID: UUID?
+    private var savedProjectionScanID: UUID?
     private var wantsSession = false
     private var scanRequested = false
     private var peripherals: [UUID: CBPeripheral] = [:]
@@ -387,6 +388,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     func startProjection() {
         guard let vehicle = garage.selected, pendingProjection == nil else { return }
         if purpose == .projection && wantsSession { return }
+        stopScan()
         pendingProjection = vehicle
         cancelPairing()
         startPendingProjection()
@@ -394,15 +396,21 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
 
     private func startPendingProjection() {
         guard peripheral == nil, let vehicle = pendingProjection else { return }
-        pendingProjection = nil
-        begin(.projection, vehicle: vehicle)
         prepareCentral()
-        if central.state == .poweredOn { reconnectVehicle() }
-        else { reportBluetoothState() }
+        if central.state == .unknown || central.state == .resetting {
+            transition(.connecting, CWL("正在等待系统蓝牙就绪。"))
+            return
+        }
+        pendingProjection = nil
+        guard central.state == .poweredOn else { reportBluetoothState(); return }
+        begin(.projection, vehicle: vehicle)
+        reconnectVehicle()
     }
 
     func stopProjection() {
+        if pendingProjection != nil, phase == .connecting { transition(.idle, CWL("已取消投屏。")) }
         pendingProjection = nil
+        stopSavedProjectionScan()
         guard purpose == .projection, wantsSession else { return }
         wantsSession = false
         reconnectTask?.cancel()
@@ -826,6 +834,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     }
 
     private func resetAttempt() {
+        stopSavedProjectionScan()
         dashboardRead = nil; dashboardValues.removeAll(); dashboardMisses.removeAll()
         dashboardNext = .distantPast; dashboardOffset = 0
         clearVideo(); rtpWrite = nil; rtcpWrite = nil; videoChannelReady = false
@@ -967,9 +976,21 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         if let item = peripherals[selection.id] ?? central.retrievePeripherals(withIdentifiers: [selection.id]).first {
             connectPeripheral(item)
         } else {
-            finishAttempt()
-            transition(.failed, CWL("系统找不到已保存的车辆，请重新扫描。"))
+            guard savedProjectionScanID == nil else { return }
+            savedProjectionScanID = selection.id
+            transition(.connecting, CWL("正在查找已配对的车辆。"))
+            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+            armDeadline(seconds: 12) { connection in
+                connection.stopSavedProjectionScan()
+                connection.fail(CWL("没有找到已配对车辆，请检查车机电源和距离。"), retryable: false)
+            }
         }
+    }
+
+    private func stopSavedProjectionScan() {
+        guard savedProjectionScanID != nil else { return }
+        savedProjectionScanID = nil
+        central?.stopScan()
     }
 
     private func isCurrent(_ item: CBPeripheral) -> Bool { peripheral === item }
@@ -979,8 +1000,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         case .poweredOff: transition(.unavailable, CWL("蓝牙已关闭，请在系统设置开启。"))
         case .unauthorized: transition(.unavailable, CWL("未获蓝牙权限，请在系统设置允许此 App 使用蓝牙。"))
         case .unsupported: transition(.unavailable, CWL("此设备不支持低功耗蓝牙。"))
-        case .resetting: transition(.unavailable, CWL("系统蓝牙正在重置，等待恢复。"))
-        case .unknown: transition(.unavailable, CWL("正在等待系统蓝牙就绪。"))
+        case .resetting: transition(pendingProjection != nil || wantsSession ? .connecting : .unavailable, CWL("系统蓝牙正在重置，等待恢复。"))
+        case .unknown: transition(pendingProjection != nil || wantsSession ? .connecting : .unavailable, CWL("正在等待系统蓝牙就绪。"))
         case .poweredOn: break
         @unknown default: transition(.unavailable, CWL("系统蓝牙暂不可用。"))
         }
@@ -995,6 +1016,7 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
 extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard central.state == .poweredOn else {
+            stopSavedProjectionScan()
             isScanning = false
             pendingRePair = nil
             reconnectTask?.cancel()
@@ -1013,6 +1035,14 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ central: CBCentralManager, didDiscover item: CBPeripheral,
                         advertisementData: [String: Any], rssi _: NSNumber) {
+        if let savedProjectionScanID {
+            guard item.identifier == savedProjectionScanID,
+                  (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue != false else { return }
+            stopSavedProjectionScan()
+            deadlineTask?.cancel()
+            connectPeripheral(item)
+            return
+        }
         guard isScanning else { return }
         if let targetID = rePairScanTargetID, item.identifier == targetID {
             rePairScanTargetID = nil
