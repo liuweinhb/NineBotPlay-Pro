@@ -28,6 +28,12 @@
 - 首页「音乐」支持在本 App 播放本地音频，并导入 LRC 时间轴或更换专辑封面。内置逐句歌词、封面电台、双行字幕三套布局，不读取其他音乐 App 的歌词。
 
 
+## 户外使用 CarPlay
+
+iPhone 仍需要加入一个 Wi-Fi 局域网来启动本机 CarPlay。Wi-Fi 可以由便携路由器或第二台设备的热点提供。蜂窝数据承载地图和音乐的联网请求，与建立 CarPlay 会话是两个环节。
+
+查阅了 [Apple 的无线 CarPlay 连接说明](https://support.apple.com/en-euro/guide/iphone/iph6860e6b53/27/ios/27)、[CarWithin 的同机热点实验](https://github.com/xmz28/CarWithin/pull/57) 和 [OpenXPlay 的直连与中继方案](https://openxplay.org/en/how-it-works)。现有资料没有证实同一台 iPhone 在关闭 Wi-Fi、无外部设备时能仅凭蜂窝数据稳定启动 CarPlay。OpenXPlay 的直连需要车机支持相应的 Wi-Fi 方案，中继则使用另一台设备。
+
 ## LiveContainer 安装
 导入 dist/NineBotPlay-Pro-0.6.0-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
 

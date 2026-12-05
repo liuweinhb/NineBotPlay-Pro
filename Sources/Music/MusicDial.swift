@@ -19,7 +19,7 @@ struct MusicDial: View {
                         Spacer(minLength: 0)
                     case .album:
                         HStack(alignment: .center, spacing: 12) {
-                            artwork(94)
+                            artwork(reservedTop > 48 ? 74 : 86)
                             metadata(size: 18)
                         }
                         Rectangle().fill(accent).frame(height: 2)
@@ -86,12 +86,13 @@ struct MusicDial: View {
                 .font(.system(size: size, weight: .heavy))
                 .minimumScaleFactor(0.72)
                 .lineLimit(3)
-                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
             if !music.next.isEmpty {
                 Text(String(music.next.prefix(24)))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Color(white: 0.82))
                     .lineLimit(2)
+                    .minimumScaleFactor(0.85)
             }
         }
         .multilineTextAlignment(alignment)

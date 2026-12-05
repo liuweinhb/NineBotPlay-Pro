@@ -12,5 +12,5 @@ the preserved GPL-3.0-or-later notices for its PlayPort adaptations).
 Receiver capability, screen stream, iAP2, pairing, MFiSAP, and media socket
 attributions are included in Licenses/CarWithin-THIRD_PARTY_NOTICES.txt.
 BigInt sources are included under the MIT license in Licenses/BigInt-LICENSE.md.
-Accessory certificates and keys are supplied by the user on-device and are not
-included in source or build artifacts.
+Accessory credentials are user-supplied. The source and CI artifacts ship
+without accessory credentials.

@@ -70,28 +70,7 @@ struct CarPlayCastView: View {
                 }
             }.disabled(session.isLocalCarPlayRunning)
 
-            Section("2.4 英寸预览") {
-                if session.hasCarPlayFrame {
-                    CarPlayPhonePreview(frames: session.phoneFrames, reservedTop: session.reservedTop,
-                                        onTouch: session.isLocalCarPlayRunning ? session.sendCarPlayTouch : nil)
-                        .aspectRatio(0.75, contentMode: .fit)
-                        .frame(maxWidth: 320)
-                        .clipShape(.rect(cornerRadius: 12))
-                        .frame(maxWidth: .infinity)
-                } else {
-                    Text("等待画面").foregroundStyle(.secondary)
-                }
-                if session.isRunning {
-                    Button("查看车机连接", action: openConnection)
-                } else if session.canStartProjection && session.source == .carPlay {
-                    Button { session.start() } label: {
-                        PrimaryActionLabel(title: "一键投屏到车机", icon: "play.rectangle.fill")
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                } else {
-                    Button("前往连接车机", action: openConnection)
-                }
-                Text("仪表顶部保留 \(session.reservedTop) px。画面按比例排在状态区下方，输出仍为 240 × 320。本机预览可触控。").font(.footnote).foregroundStyle(.secondary)
-            }
+            previewSection
 
             Section {
                 DisclosureGroup("接收外部 CarWithin 画面") {
@@ -126,6 +105,36 @@ struct CarPlayCastView: View {
                 do { try CarPlayIdentityVault.remove(); refreshIdentity() }
                 catch { importStatus = "无法删除本机认证记录" }
             }
+        }
+    }
+
+    private var touchHandler: ((Double, Double, Bool) -> Void)? {
+        guard session.isLocalCarPlayRunning else { return nil }
+        return { x, y, down in session.sendCarPlayTouch(x: x, y: y, down: down) }
+    }
+
+    private var previewSection: some View {
+        Section("2.4 英寸预览") {
+            if session.hasCarPlayFrame {
+                CarPlayPhonePreview(frames: session.phoneFrames, reservedTop: session.reservedTop,
+                                    onTouch: touchHandler)
+                    .aspectRatio(0.75, contentMode: .fit)
+                    .frame(maxWidth: 320)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .frame(maxWidth: .infinity)
+            } else {
+                Text("等待画面").foregroundStyle(.secondary)
+            }
+            if session.isRunning {
+                Button("查看车机连接", action: openConnection)
+            } else if session.canStartProjection && session.source == .carPlay {
+                Button { session.start() } label: {
+                    PrimaryActionLabel(title: "一键投屏到车机", icon: "play.rectangle.fill")
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+            } else {
+                Button("前往连接车机", action: openConnection)
+            }
+            Text("仪表顶部保留 \(session.reservedTop) px。画面按比例排在状态区下方，输出仍为 240 × 320。本机预览可触控。").font(.footnote).foregroundStyle(.secondary)
         }
     }
 

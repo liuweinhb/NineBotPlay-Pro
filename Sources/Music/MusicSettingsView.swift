@@ -5,16 +5,18 @@ import UniformTypeIdentifiers
 struct MusicSettingsView: View {
     @ObservedObject var music: MusicLibrary
     @Environment(\.dismiss) private var dismiss
-    @State private var importingAudio = false
-    @State private var importingLyrics = false
+    private enum ImportKind { case audio, lyrics }
+    @State private var importKind = ImportKind.audio
+    @State private var importing = false
     @State private var cover: PhotosPickerItem?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("音乐文件") {
-                    Button("选择音频", systemImage: "music.note") { importingAudio = true }
-                    Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { importingLyrics = true }
+                    Button("选择音频", systemImage: "music.note") { beginImport(.audio) }
+                        .disabled(music.loading)
+                    Button("导入同步歌词（LRC）", systemImage: "text.alignleft") { beginImport(.lyrics) }
                         .disabled(!music.snapshot.hasTrack || music.loading)
                     PhotosPicker(selection: $cover, matching: .images) {
                         Label("更换专辑封面", systemImage: "photo")
@@ -33,16 +35,22 @@ struct MusicSettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { dismiss() } }
         }
-        .fileImporter(isPresented: $importingAudio, allowedContentTypes: [.audio]) { result in
-            if case let .success(url) = result { Task { await music.importAudio(url) } }
-        }
-        .fileImporter(isPresented: $importingLyrics, allowedContentTypes: [.item]) { result in
-            if case let .success(url) = result { music.importLyrics(url) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: importKind == .audio ? [.audio] : [.item]) { result in
+            guard case let .success(url) = result else { return }
+            switch importKind {
+            case .audio: Task { await music.importAudio(url) }
+            case .lyrics: music.importLyrics(url)
+            }
         }
         .task(id: cover) {
             if let cover, let data = try? await cover.loadTransferable(type: Data.self), !Task.isCancelled {
                 music.importCover(data)
             }
         }
+    }
+
+    private func beginImport(_ kind: ImportKind) {
+        importKind = kind
+        importing = true
     }
 }
