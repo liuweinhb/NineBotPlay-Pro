@@ -49,12 +49,18 @@ enum CarPlayInfo {
             hidDevice(HID.media, name: CWL("NineBotPlay Pro 多媒体键"), descriptor: mediaDescriptor),
             hidDevice(HID.telephony, name: CWL("NineBotPlay Pro 电话键"), descriptor: telephonyDescriptor)
         ]
-        let info: [String: Any] = ["sourceVersion": "509.11", "features": NSNumber(value: features(audio: false)), "statusFlags": 4,
+        var info: [String: Any] = ["sourceVersion": "509.11", "features": NSNumber(value: features(audio: false)), "statusFlags": 4,
             "model": "CarWithin1,1", "manufacturer": "CarWithin", "deviceID": config.deviceID,
             "bluetoothIDs": [config.deviceID], "name": config.name, "rightHandDrive": false,
             "keepAliveLowPower": false, "keepAliveSendStatsAsBody": false, "modes": modes,
             "extendedFeatures": ["vocoderInfo", "enhancedRequestCarUI"],
             "displays": [display], "hidDevices": hidDevices]
+        if let icon = config.vehicleIcon {
+            info["oemIconVisible"] = true
+            info["oemIconLabel"] = "九号"
+            info["oemIcons"] = [["imageData": icon, "widthPixels": CarPlayVehicleIcon.pixels,
+                                 "heightPixels": CarPlayVehicleIcon.pixels, "prerendered": true] as [String: Any]]
+        }
         return info
     }
 

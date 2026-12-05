@@ -56,6 +56,32 @@ final class LaunchTests: XCTestCase {
         home.tap()
         XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 5))
     }
+    func testCarPlayPreviewDragDoesNotScrollForm() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--verify-carplay-touch"]
+        app.launch()
+        let carPlay = dockButton(in: app, title: "CarPlay", fallback: "carPlayDock")
+        XCTAssertTrue(carPlay.waitForExistence(timeout: 15))
+        carPlay.tap()
+        let preview = app.descendants(matching: .any)["carPlayPhonePreview"].firstMatch
+        let window = app.windows.firstMatch.frame
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.48))
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.76))
+        for _ in 0..<8 {
+            if preview.exists, preview.isHittable, preview.frame.midY < window.midY + 130 { break }
+            bottom.press(forDuration: 0.08, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(preview.isHittable)
+        let before = preview.frame.midY
+        let start = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.66))
+        let end = preview.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.38))
+        start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertEqual(preview.frame.midY, before, accuracy: 12)
+        XCTAssertEqual(app.staticTexts["carPlayTouchCount"].label, "1")
+        bottom.press(forDuration: 0.08, thenDragTo: top, withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertNotEqual(preview.frame.midY, before, accuracy: 30)
+    }
+
     private func dockButton(in app: XCUIApplication, title: String, fallback: String) -> XCUIElement {
         let system = app.tabBars.buttons[title].firstMatch
         return system.exists ? system : app.buttons[fallback]

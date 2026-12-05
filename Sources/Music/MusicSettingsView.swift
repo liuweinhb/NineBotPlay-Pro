@@ -34,6 +34,11 @@ struct MusicSettingsView: View {
                              ? "读取本机 CarPlay 会话发布的播放信息。若在启动会话后才切换到此来源，请重启本机 CarPlay。"
                              : "选好此来源后，到 CarPlay 页启动本机会话。网易云、QQ 音乐等需启用 CarPlay 播放并发布曲目信息。")
                     }
+                    if phone.source != .local {
+                        Toggle("联网匹配同步歌词", isOn: $phone.usesOnlineLyrics)
+                        Text("打开后会把曲名、歌手、专辑和时长发送给 LRCLIB 查询。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section(phone.source == .local ? "音乐文件" : "当前曲目") {
                     if phone.source == .local {
@@ -48,6 +53,9 @@ struct MusicSettingsView: View {
                         Text(phone.snapshot.title).font(.headline)
                         if !phone.lyricsStatus.isEmpty {
                             Text(phone.lyricsStatus).font(.footnote).foregroundStyle(.secondary)
+                        }
+                        if !phone.lyricsImportError.isEmpty {
+                            Text(phone.lyricsImportError).font(.footnote).foregroundStyle(.secondary)
                         }
                     } else {
                         Text("等待播放信息").foregroundStyle(.secondary)

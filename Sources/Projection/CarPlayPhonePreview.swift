@@ -20,19 +20,19 @@ struct CarPlayPhonePreview: UIViewRepresentable {
     func updateUIView(_ view: VideoView, context: Context) {
         view.frames = frames
         view.reservedTop = reservedTop
-        view.onTouch = onTouch
-        view.isUserInteractionEnabled = onTouch != nil
+        view.setTouchHandler(onTouch)
         view.setNeedsLayout()
     }
 
-    final class VideoView: UIView {
+    final class VideoView: UIView, UIGestureRecognizerDelegate {
         var frames: CarPlayFrameStore?
         var reservedTop = SmallDisplay.defaultReservedTop
-        var onTouch: ((Double, Double, Bool) -> Void)?
+        private var onTouch: ((Double, Double, Bool) -> Void)?
         private let content = CALayer()
         private var displayed: CGImage?
         private var link: CADisplayLink?
         private var contact: CGPoint?
+        private lazy var pointer = UILongPressGestureRecognizer(target: self, action: #selector(sendPointer(_:)))
 
         init() {
             super.init(frame: .zero)
@@ -41,8 +41,13 @@ struct CarPlayPhonePreview: UIViewRepresentable {
             content.contentsGravity = .resizeAspect
             content.magnificationFilter = .linear
             layer.addSublayer(content)
+            pointer.minimumPressDuration = 0
+            pointer.allowableMovement = .greatestFiniteMagnitude
+            pointer.delegate = self
+            addGestureRecognizer(pointer)
             isAccessibilityElement = true
             accessibilityLabel = "CarPlay 手机预览"
+            accessibilityIdentifier = "carPlayPhonePreview"
         }
 
         @available(*, unavailable)
@@ -52,7 +57,7 @@ struct CarPlayPhonePreview: UIViewRepresentable {
             super.didMoveToWindow()
             link?.invalidate()
             link = nil
-            guard window != nil else { return }
+            guard window != nil else { release(); return }
             let displayLink = CADisplayLink(target: self, selector: #selector(redraw))
             displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
             displayLink.add(to: .main, forMode: .common)
@@ -78,30 +83,41 @@ struct CarPlayPhonePreview: UIViewRepresentable {
             CATransaction.commit()
         }
 
-        private func point(_ touch: UITouch, clamped: Bool) -> CGPoint? {
+        func setTouchHandler(_ handler: ((Double, Double, Bool) -> Void)?) {
+            if handler == nil { release() }
+            onTouch = handler
+            pointer.isEnabled = handler != nil
+            isUserInteractionEnabled = handler != nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            normalized(touch.location(in: self), clamped: false) != nil
+        }
+
+        private func normalized(_ point: CGPoint, clamped: Bool) -> CGPoint? {
             guard let displayed else { return nil }
             let frame = AVMakeRect(aspectRatio: CGSize(width: displayed.width, height: displayed.height), insideRect: content.frame)
             guard frame.width > 0, frame.height > 0 else { return nil }
-            let point = touch.location(in: self)
             guard clamped || frame.contains(point) else { return nil }
             return CGPoint(x: min(1, max(0, (point.x - frame.minX) / frame.width)),
                            y: min(1, max(0, (point.y - frame.minY) / frame.height)))
         }
 
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard let touch = touches.first, let point = point(touch, clamped: false) else { return }
-            contact = point
-            onTouch?(point.x, point.y, true)
+        @objc private func sendPointer(_ gesture: UILongPressGestureRecognizer) {
+            switch gesture.state {
+            case .began, .changed:
+                guard let point = normalized(gesture.location(in: self), clamped: true) else { release(); return }
+                contact = point
+                onTouch?(point.x, point.y, true)
+            case .ended:
+                if contact != nil, let point = normalized(gesture.location(in: self), clamped: true) {
+                    contact = point
+                }
+                release()
+            case .cancelled, .failed: release()
+            default: break
+            }
         }
-
-        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard contact != nil, let touch = touches.first, let point = point(touch, clamped: true) else { return }
-            contact = point
-            onTouch?(point.x, point.y, true)
-        }
-
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { release() }
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { release() }
 
         private func release() {
             if let contact { onTouch?(contact.x, contact.y, false) }

@@ -15,13 +15,15 @@ struct ReceiverConfiguration {
     let height: Int
     let widthPhysicalMM = 125
     let maxFPS = 60
+    let vehicleIcon: Data?
 
-    init(address: String, ssid: String, password: String, channel: UInt8, reservedTop: Int) throws {
+    init(address: String, ssid: String, password: String, channel: UInt8, reservedTop: Int, vehicleIcon: Data? = nil) throws {
         _ = try AccessoryMessages.WiFi(ssid: ssid, password: password, channel: channel)
         self.address = address
         self.ssid = ssid
         self.password = password
         wifiChannel = channel
+        self.vehicleIcon = CarPlayVehicleIcon.validated(vehicleIcon) ?? CarPlayVehicleIcon.preset
         height = Self.height(reservedTop: reservedTop)
         deviceID = try Self.persistentDeviceID()
     }

@@ -73,6 +73,22 @@ final class ProjectionSourceTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(last).width, 240)
     }
 
+    @MainActor func testCarPlayVehicleIconRendersAndFitsDescriptor() throws {
+        let icon = try XCTUnwrap(CarPlayVehicleIcon.preset)
+        XCTAssertEqual(CarPlayVehicleIcon.validated(icon), icon)
+        let fitted = try XCTUnwrap(CarPlayVehicleIcon.icon(from: icon))
+        XCTAssertEqual(CarPlayVehicleIcon.validated(fitted), fitted)
+        let selected = try ReceiverConfiguration(address: "127.0.0.1", ssid: "Test", password: "",
+                                                 channel: 36, reservedTop: 34, vehicleIcon: fitted)
+        let info = CarPlayInfo.build(selected)
+        let variants = try XCTUnwrap(info["oemIcons"] as? [[String: Any]])
+        XCTAssertEqual(info["oemIconLabel"] as? String, "九号")
+        XCTAssertEqual(variants.first?["imageData"] as? Data, fitted)
+        XCTAssertEqual(variants.first?["widthPixels"] as? Int, 120)
+        XCTAssertEqual(variants.first?["prerendered"] as? Bool, true)
+        XCTAssertNil(CarPlayVehicleIcon.validated(Data("example".utf8)))
+    }
+
     func testAccessoryMusicMergesPartialUpdatesAndResetsOnTrackChange() throws {
         func group(_ id: UInt16, _ fields: [IAP2Parameter]) throws -> IAP2Parameter {
             let data = try fields.reduce(into: Data()) { $0.append(try $1.encoded()) }
