@@ -9,7 +9,7 @@
 - 前台 GPS 速度、定位拒绝提示、过期定位清空；车辆未知数据不伪造。
 
 ## 当前边界
-这不是已能投屏的成品。当前目录没有 IPA；Windows 无 Xcode，尚未编译、模拟器渲染或实车验证。没有实现车辆蓝牙认证、MPEG-2 编码、帧分包、传输流控或心跳。未验证 MZ MIX 2024 / 1.5.6 的协议，也不保证参考 F2z 的协议完全相同。不支持跨应用镜像、CarPlay 或锁屏投屏。
+这不是已能投屏的成品。GitHub Actions 已编译成功，未签名预览 IPA 位于 dist/NineRide-preview-unsigned.ipa。尚未模拟器渲染或实车验证。没有实现车辆蓝牙认证、MPEG-2 编码、帧分包、传输流控或心跳。未验证 MZ MIX 2024 / 1.5.6 的协议，也不保证参考 F2z 的协议完全相同。不支持跨应用镜像、CarPlay 或锁屏投屏。
 
 ## 无 Mac 构建预览版
 1. 在自己的 GitHub 创建仓库，将本目录内容作为仓库根目录上传（不上传 reference）。
@@ -17,7 +17,7 @@
 3. 成功后下载 NineRide-preview-unsigned artifact，其中包含未签名 IPA。
 4. 使用自有签名方式安装；签名工具、账号和 iOS 27 的兼容性需另外验证。
 
-流程尚未在云端执行，不声称编译通过。没有自动创建仓库或上传代码。
+已在私有仓库 https://github.com/realjuemie/NineRide 执行云端构建并通过： https://github.com/realjuemie/NineRide/actions/runs/47475532749 。包内 arm64 可执行文件和应用标识已核对。
 
 有 Mac 时安装 Xcode 和 XcodeGen，执行 `bash scripts/build-ipa.sh`。也可执行 `xcodegen generate` 后在 Xcode 打开生成的工程并设置自己的签名团队。
 
