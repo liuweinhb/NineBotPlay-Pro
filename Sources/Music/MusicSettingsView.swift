@@ -19,9 +19,7 @@ struct MusicSettingsView: View {
                 Section("播放来源") {
                     Picker("来源", selection: $phone.source) {
                         ForEach(MusicCaptureSource.allCases) { source in
-                            if #available(iOS 27.0, *) {
-                                Text(source.rawValue).tag(source)
-                            } else if source != .systemAudio {
+                            if source != .systemAudio || SystemAudioLyrics.isAvailable {
                                 Text(source.rawValue).tag(source)
                             }
                         }

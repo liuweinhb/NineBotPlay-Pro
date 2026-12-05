@@ -57,7 +57,8 @@ enum MusicCaptureSource: String, CaseIterable, Identifiable {
             source = .local
             defaults.set(MusicCaptureSource.local.rawValue, forKey: key)
         } else {
-            source = MusicCaptureSource(rawValue: saved ?? "") ?? .local
+            let restored = MusicCaptureSource(rawValue: saved ?? "") ?? .local
+            source = restored == .systemAudio && !SystemAudioLyrics.isAvailable ? .local : restored
         }
     }
 

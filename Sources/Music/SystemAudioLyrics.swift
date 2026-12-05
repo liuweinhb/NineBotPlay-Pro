@@ -1,7 +1,9 @@
 import AVFoundation
 import Combine
+#if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
 import ScreenCaptureKit
 import Speech
+#endif
 
 @MainActor final class SystemAudioLyrics: ObservableObject {
     @Published private(set) var status = "待启动"
@@ -10,12 +12,20 @@ import Speech
     private var stopEngine: (() -> Void)?
     private var generation = UUID()
 
+    static var isAvailable: Bool {
+        #if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
+        if #available(iOS 27.0, *) { return true }
+        #endif
+        return false
+    }
+
     var snapshot: MusicSnapshot {
         MusicSnapshot(title: "系统音频听写", externalID: active && !line.isEmpty ? generation.uuidString : "",
                       current: active ? line : "", playing: active)
     }
 
     func start(language: String) {
+        #if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
         guard !active, #available(iOS 27.0, *) else { return }
         generation = UUID()
         let run = generation
@@ -40,11 +50,13 @@ import Speech
         }
         stopEngine = { engine.end("已停止系统音频听写") }
         engine.start(locale: Locale(identifier: language))
+        #endif
     }
 
     func stop() { stopEngine?() }
 }
 
+#if canImport(ScreenCaptureKit) && !targetEnvironment(simulator)
 @available(iOS 27.0, *)
 @MainActor private final class SystemAudioLyricsEngine: NSObject, SCContentSharingPickerObserver, SCStreamDelegate {
     var onStatus: ((String) -> Void)?
@@ -216,3 +228,4 @@ private final class SystemAudioSpeechOutput: NSObject, SCStreamOutput, @unchecke
         for part in inputs { input.yield(part) }
     }
 }
+#endif
