@@ -36,5 +36,10 @@ final class LaunchTests: XCTestCase {
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; add(attachment)
         app.terminate(); app.launch()
         XCTAssertTrue(app.navigationBars["九号出行"].waitForExistence(timeout: 10))
+        let carPlay = app.buttons["carPlayDock"]
+        XCTAssertTrue(carPlay.isHittable)
+        carPlay.tap()
+        XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["carWithinAddress"].exists)
     }
 }
