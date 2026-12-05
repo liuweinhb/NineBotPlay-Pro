@@ -29,8 +29,7 @@ struct CarPlayCastView: View {
                                                   password: openWiFi ? "" : password,
                                                   channel: UInt8(clamping: channel))
                     } label: {
-                        Label("启动本机 CarPlay", systemImage: "play.circle.fill")
-                            .frame(maxWidth: .infinity, minHeight: 30)
+                        PrimaryActionLabel(title: "启动本机 CarPlay", icon: "play.circle.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.capsule)
@@ -72,16 +71,22 @@ struct CarPlayCastView: View {
             }.disabled(session.isLocalCarPlayRunning)
 
             Section("2.4 英寸预览") {
-                if let image = session.carPlayPreview {
-                    TouchCarPlayPreview(image: image, session: session)
+                if session.hasCarPlayFrame {
+                    CarPlayPhonePreview(frames: session.phoneFrames, reservedTop: session.reservedTop,
+                                        onTouch: session.isLocalCarPlayRunning ? session.sendCarPlayTouch : nil)
+                        .aspectRatio(0.75, contentMode: .fit)
+                        .frame(maxWidth: 320)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .frame(maxWidth: .infinity)
                 } else {
                     Text("等待画面").foregroundStyle(.secondary)
                 }
                 if session.isRunning {
                     Button("查看车机连接", action: openConnection)
                 } else if session.canStartProjection && session.source == .carPlay {
-                    Button("一键投屏到车机", systemImage: "play.rectangle.fill") { session.start() }
-                        .buttonStyle(.borderedProminent)
+                    Button { session.start() } label: {
+                        PrimaryActionLabel(title: "一键投屏到车机", icon: "play.rectangle.fill")
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                 } else {
                     Button("前往连接车机", action: openConnection)
                 }
@@ -138,40 +143,5 @@ struct CarPlayCastView: View {
             hasIdentity = false
             importStatus = "无法读取本机认证记录"
         }
-    }
-}
-
-private struct TouchCarPlayPreview: View {
-    let image: UIImage
-    @ObservedObject var session: ProjectionSession
-    @State private var touching = false
-
-    var body: some View {
-        Image(uiImage: image)
-            .clipShape(.rect(cornerRadius: 12))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { gesture in
-                    guard session.isLocalCarPlayRunning else { return }
-                    if !touching {
-                        guard session.carPlayTouchPoint(gesture.startLocation) != nil else { return }
-                        touching = true
-                    }
-                    if let point = session.carPlayTouchPoint(gesture.location, clamp: true) {
-                        session.sendCarPlayTouch(x: point.x, y: point.y, down: true)
-                    }
-                }
-                .onEnded { gesture in
-                    if touching, let point = session.carPlayTouchPoint(gesture.location, clamp: true) {
-                        session.sendCarPlayTouch(x: point.x, y: point.y, down: false)
-                    }
-                    touching = false
-                }, including: session.isLocalCarPlayRunning ? .all : .none)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("车机画面预览")
-            .onDisappear {
-                if touching { session.sendCarPlayTouch(x: 0, y: 0, down: false) }
-                touching = false
-            }
     }
 }

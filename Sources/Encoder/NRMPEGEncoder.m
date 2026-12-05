@@ -27,7 +27,7 @@
     if (!_frame || !_packet) return nil;
     _frame->format = _codec->pix_fmt; _frame->width = 240; _frame->height = 320;
     if (av_frame_get_buffer(_frame, 32) < 0) return nil;
-    _sws = sws_getContext(240,320,AV_PIX_FMT_RGBA,240,320,AV_PIX_FMT_YUV420P,SWS_FAST_BILINEAR,NULL,NULL,NULL);
+    _sws = sws_getContext(240,320,AV_PIX_FMT_RGBA,240,320,AV_PIX_FMT_YUV420P,SWS_BICUBIC | SWS_ACCURATE_RND,NULL,NULL,NULL);
     _rgba = calloc(240 * 320, 4);
     if (!_sws || !_rgba) return nil;
     return self;
@@ -38,6 +38,7 @@
     CGContextRef context = CGBitmapContextCreate(_rgba,240,320,8,240*4,color,kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(color);
     if (!context) return nil;
+    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
     CGContextDrawImage(context,CGRectMake(0,0,240,320),image); CGContextRelease(context);
     int ret = av_frame_make_writable(_frame);
     if (ret >= 0) {

@@ -1,10 +1,10 @@
 import SwiftUI
 import Combine
-import AVFoundation
 
 enum ProjectionSource: String, CaseIterable, Identifiable {
     case dashboard = "主题"
     case photo = "照片"
+    case music = "音乐"
     case carPlay = "CarPlay"
     var id: Self { self }
 }
@@ -29,7 +29,11 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     }
     private var cachedPhotoFrame: CGImage?
     @Published private(set) var carPlayStatus = "未连接"
-    @Published private(set) var carPlayPreview: UIImage?
+    @Published private(set) var hasCarPlayFrame = false
+    private(set) var phoneFrames = CarPlayFrameStore()
+    var outputQuality: ProjectionQuality = .compatible
+    var musicSnapshot = MusicSnapshot()
+    var musicTheme: MusicTheme = .lyrics
     var reservedTop = SmallDisplay.defaultReservedTop {
         didSet { if oldValue != reservedTop { resetPicture() } }
     }
@@ -46,7 +50,6 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     private var lastFrameKey: String?
     private var cachedDashboard: CGImage?
     private var lastTick = Date.distantPast
-    private var background = false
     var configuration = DialConfiguration.preset(.pulse)
     var snapshot = DialSnapshot()
     private var timer: Timer?
@@ -67,7 +70,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         switch source {
         case .dashboard: return true
         case .photo: return photoFrame != nil
-        case .carPlay: return cachedCarPlayFrame != nil
+        case .music: return musicSnapshot.hasTrack
+        case .carPlay: return hasCarPlayFrame
         }
     }
 
@@ -86,7 +90,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             let config = try ReceiverConfiguration(address: address, ssid: ssid, password: password,
                                                    channel: channel, reservedTop: reservedTop)
             let keys = try AirPlayCredentials()
-            let local = LocalCarPlayReceiver()
+            let local = LocalCarPlayReceiver(frames: phoneFrames)
             let probe = SameDeviceProbe()
             source = .carPlay
             localCarPlay = local
@@ -127,14 +131,6 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         }
     }
 
-    func carPlayTouchPoint(_ point: CGPoint, clamp: Bool = false) -> CGPoint? {
-        guard let frame = latestCarPlayImage else { return nil }
-        let area = CGRect(x: 0, y: reservedTop, width: SmallDisplay.width, height: SmallDisplay.height - reservedTop)
-        let rect = AVMakeRect(aspectRatio: CGSize(width: frame.width, height: frame.height), insideRect: area)
-        guard clamp || rect.contains(point) else { return nil }
-        return CGPoint(x: (point.x - rect.minX) / rect.width, y: (point.y - rect.minY) / rect.height)
-    }
-
     func sendCarPlayTouch(x: Double, y: Double, down: Bool) {
         guard let config = localCarPlayConfig else { return }
         let width = UInt16((min(1, max(0, x)) * Double(config.width - 1)).rounded())
@@ -148,7 +144,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             carPlayStatus = "请输入 CarWithin 显示的浏览器地址"
             return
         }
-        let feed = CarWithinFeed()
+        let feed = CarWithinFeed(frames: phoneFrames)
         carPlayFeed = feed
         carPlayStatus = "等待 CarWithin 画面"
         feed.start(endpoint)
@@ -174,7 +170,8 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         carPlayTimer = nil
         latestCarPlayImage = nil
         cachedCarPlayFrame = nil
-        carPlayPreview = nil
+        hasCarPlayFrame = false
+        phoneFrames = CarPlayFrameStore()
         carPlayStatus = message
     }
     private func refreshCarPlay() {
@@ -205,13 +202,14 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         } else { return }
         guard let image else {
             latestCarPlayImage = nil; cachedCarPlayFrame = nil
-            if carPlayPreview != nil { carPlayPreview = nil }
+            if hasCarPlayFrame { hasCarPlayFrame = false }
             return
         }
-        guard latestCarPlayImage !== image else { return }
-        latestCarPlayImage = image
-        cachedCarPlayFrame = SmallDisplay.compose(UIImage(cgImage: image), reservedTop: reservedTop, fill: false)
-        if !background { carPlayPreview = cachedCarPlayFrame }
+        if !hasCarPlayFrame { hasCarPlayFrame = true }
+        if latestCarPlayImage !== image {
+            latestCarPlayImage = image
+            cachedCarPlayFrame = nil
+        }
     }
     private func resetPicture() {
         lastFrameKey = nil
@@ -220,7 +218,6 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         refreshCarPlay()
     }
     func setBackground(_ value: Bool) {
-        background = value
         if !value, isRunning { tick() }
     }
     private func outputFrame(now: Date) -> CGImage? {
@@ -230,7 +227,31 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
             }
             return cachedPhotoFrame
         }
-        if source == .carPlay { return cachedCarPlayFrame?.cgImage }
+        if source == .carPlay {
+            guard let image = phoneFrames.latest() else { return nil }
+            if latestCarPlayImage !== image {
+                latestCarPlayImage = image
+                cachedCarPlayFrame = nil
+            }
+            if cachedCarPlayFrame == nil {
+                cachedCarPlayFrame = SmallDisplay.compose(UIImage(cgImage: image), reservedTop: reservedTop, fill: false)
+            }
+            return cachedCarPlayFrame?.cgImage
+        }
+
+        if source == .music {
+            let key = [musicTheme.rawValue, musicSnapshot.renderKey, String(reservedTop), configuration.accent.rawValue,
+                       musicSnapshot.cover.map { String(describing: ObjectIdentifier($0)) } ?? ""].joined(separator: "|")
+            if key != lastFrameKey {
+                let renderer = ImageRenderer(content: MusicDial(theme: musicTheme, music: musicSnapshot,
+                                                               reservedTop: reservedTop, accent: configuration.accent.color))
+                renderer.scale = 1
+                renderer.isOpaque = true
+                cachedDashboard = renderer.cgImage
+                lastFrameKey = key
+            }
+            return cachedDashboard
+        }
 
         var live = snapshot
         live.demo = false
@@ -255,7 +276,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
 
     func start() {
         guard canStartProjection else { return }
-        encoder = NRMPEGEncoder(fps: 10, bitRate: 128_000)
+        encoder = NRMPEGEncoder(fps: 10, bitRate: outputQuality.bitRate)
         guard encoder != nil else { status = "MPEG-2 编码器初始化失败"; return }
         epoch = UUID(); started = Date(); channelStarted = nil
         lastTick = Date(); encoding = false; resetPicture()
@@ -294,7 +315,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         if now.timeIntervalSince(lastTick) > 7, connection.phase == .active {
             epoch = UUID()
             encoding = false
-            encoder = NRMPEGEncoder(fps: 10, bitRate: 128_000)
+            encoder = NRMPEGEncoder(fps: 10, bitRate: outputQuality.bitRate)
             receiverResponded = false
             pendingHeartbeats.removeAll()
             channelStarted = now
@@ -359,7 +380,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         }
     }
     var diagnostics: String {
-        "NineBotPlay Pro 0.5.1 / iOS \(UIDevice.current.systemVersion)\n" +
+        "NineBotPlay Pro 0.6.0 / iOS \(UIDevice.current.systemVersion)\n" +
         "MZ MIX 2024 / dashboard 1.5.6 (user supplied)\n" +
         "session=\(status)\nBLE=\(connection.phase.rawValue)\n" +
         "MTU=\(connection.videoMTU) bytes=\(connection.videoBytesSent) frames=\(frames) skipped=\(dropped)\n" +

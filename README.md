@@ -1,4 +1,4 @@
-# NineBotPlay Pro 0.5.1 · 实验版
+# NineBotPlay Pro 0.6.0 · 实验版
 
 目标：九号 MZ MIX 2024 / 2.4 英寸仪表 1.5.6。原生 SwiftUI。用户已在该车型上确认配对和出画。新增路径仍需分别实车复测。
 
@@ -23,8 +23,13 @@
 
 固件要求改变码率或报告丢帧时会停止并保留诊断，尚无完整自适应策略。广播 v2/v3 允许尝试本地认证。
 
+- 手机 CarPlay 预览直接取解码帧，申请高达 60 FPS 的源画面，并用独立屏幕刷新驱动显示。仪表仍使用 10 帧/秒的 BLE 发送节奏。实机帧率取决于系统协商和性能。
+- 「连接车机 → 仪表画质」可选择兼容或高清。高清提高视频码率，若仪表或蓝牙带宽不足可切回兼容；两档均输出 240×320，并保留顶部安全区。
+- 首页「音乐」支持在本 App 播放本地音频，并导入 LRC 时间轴或更换专辑封面。内置逐句歌词、封面电台、双行字幕三套布局，不读取其他音乐 App 的歌词。
+
+
 ## LiveContainer 安装
-导入 dist/NineBotPlay-Pro-0.5.1-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
+导入 dist/NineBotPlay-Pro-0.6.0-resign.ipa，允许容器完成应用重签名。包内自带 ad-hoc 签名用于结构校验，不是 Apple 安装证书。
 
 若显示“数据文件夹未创建”：长按应用 → 设置 → 容器 → 创建数据文件夹 → 输入名称 → 设置为默认容器 → 再启动。这一步由 LiveContainer 管理，无法靠 App 在启动前自行创建。不要直接删除其他已有容器数据。
 
@@ -45,3 +50,13 @@ GitHub Actions 会从官方 FFmpeg n7.1.1 构建 MPEG-2 编码与 H.264/HEVC 解
 本地 macOS：安装 Xcode、XcodeGen；依次执行 scripts/build-ffmpeg.sh、scripts/build-ipa.sh、scripts/test-simulator.sh。
 
 产物含可重新签名 IPA、源码、FFmpeg 源码和用于重新链接的目标文件。应用使用 AGPL-3.0；依赖说明见 THIRD_PARTY_NOTICES.md。官方 IPA、反汇编、密钥和用户车辆日志均不上传 GitHub。
+
+
+## 参考项目
+
+- [CarWithin](https://github.com/xmz28/CarWithin) 提供了车辆连接与同机 CarPlay 接收的上游实现。
+- [PlayPort](https://github.com/youcci/playport) 是部分 CarPlay 协议实现的上游，保留相应 GPL 通知。
+- [NinebotPlay](https://github.com/yanjie233/NinebotPlay) 用于仪表寄存器和兼容性研究。
+- [FFmpeg](https://github.com/FFmpeg/FFmpeg) 提供视频编解码，[BigInt](https://github.com/attaswift/BigInt) 提供协议需要的大整数运算。
+
+项目整合发行采用 AGPL-3.0，第三方组件沿用各自的许可证。公开发行包不含配件认证文件。

@@ -45,9 +45,9 @@ final class ProjectionSourceTests: XCTestCase {
             XCTAssertEqual(height % 2, 0)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            let picture = UIGraphicsImageRenderer(size: CGSize(width: 320, height: height), format: format).image { ctx in
+            let picture = UIGraphicsImageRenderer(size: CGSize(width: ReceiverConfiguration.canvasWidth, height: height), format: format).image { ctx in
                 UIColor.white.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: 320, height: height))
+                ctx.fill(CGRect(x: 0, y: 0, width: ReceiverConfiguration.canvasWidth, height: height))
             }
             let frame = try XCTUnwrap(SmallDisplay.compose(picture, reservedTop: reserved, fill: false).cgImage)
             XCTAssertEqual(frame.width, 240)
@@ -71,6 +71,36 @@ final class ProjectionSourceTests: XCTestCase {
             }
         }
         XCTAssertEqual(try XCTUnwrap(last).width, 240)
+    }
+
+    func testLyricTimestampsOffsetsAndSeeking() {
+        let timeline = LyricTimeline("""
+        [ti:本地测试]
+        [00:02.10][00:08.10]一路向前
+        [offset:+250]
+        [00:04.50]海风送来月光
+        [00:75.00]无效时间
+        """)
+        XCTAssertEqual(timeline.cues.count, 3)
+        XCTAssertEqual(timeline.lyrics(at: 2.34).current, "")
+        XCTAssertEqual(timeline.lyrics(at: 2.36).current, "一路向前")
+        XCTAssertEqual(timeline.lyrics(at: 2.36).next, "海风送来月光")
+        XCTAssertEqual(timeline.lyrics(at: 6).current, "海风送来月光")
+        XCTAssertEqual(timeline.lyrics(at: 9).current, "一路向前")
+    }
+
+    @MainActor func testMusicLayoutsKeepSystemRowsBlack() throws {
+        var images = Set<Data>()
+        for theme in MusicTheme.allCases {
+            let renderer = ImageRenderer(content: MusicDial(theme: theme, music: .sample, reservedTop: 64, accent: .white))
+            let image = try XCTUnwrap(renderer.uiImage)
+            let pixels = try XCTUnwrap(image.cgImage)
+            XCTAssertEqual(pixels.width, 240)
+            XCTAssertEqual(pixels.height, 320)
+            XCTAssertTrue(row(pixels, y: 63, equals: 0))
+            images.insert(try XCTUnwrap(image.pngData()))
+        }
+        XCTAssertEqual(images.count, 3)
     }
 
     private func row(_ image: CGImage, y: Int, equals level: UInt8) -> Bool {

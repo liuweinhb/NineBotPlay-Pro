@@ -5,6 +5,9 @@ import CoreGraphics
 /// decode on a serial queue; the transmitter takes only the most recent picture.
 final class CarWithinFeed: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
+    private let frames: CarPlayFrameStore
+
+    init(frames: CarPlayFrameStore) { self.frames = frames; super.init() }
     private var latest: (image: CGImage, time: Date)?
     private var message = "等待 CarWithin 画面"
     private var decoder: NRCarPlayDecoder?
@@ -59,7 +62,7 @@ final class CarWithinFeed: NSObject, URLSessionDataDelegate, @unchecked Sendable
                     completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
         guard let response = response as? HTTPURLResponse, response.statusCode == 200,
               let type = response.mimeType?.lowercased(), ["video/h264", "video/h265"].contains(type),
-              let decoder = NRCarPlayDecoder(hevc: type == "video/h265") else {
+              let decoder = NRCarPlayDecoder(hevc: type == "video/h265", maximumWidth: 640, maximumHeight: 800) else {
             lock.withLock { message = "地址没有返回 CarWithin 视频" }
             completionHandler(.cancel)
             return
@@ -70,6 +73,7 @@ final class CarWithinFeed: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let image = decoder?.decodeChunk(data) else { return }
+        frames.publish(image)
         lock.withLock {
             latest = (image, Date())
             message = "CarWithin 画面已接入"
@@ -78,6 +82,7 @@ final class CarWithinFeed: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         decoder = nil
+        frames.publish(nil)
         lock.withLock {
             latest = nil
             if (error as? URLError)?.code != .cancelled {

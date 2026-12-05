@@ -10,10 +10,11 @@ struct ReceiverConfiguration {
     var port: UInt16 = 0
     let wifiChannel: UInt8
     let deviceID: String
-    let width = 320
+    static let canvasWidth = 480
+    let width = Self.canvasWidth
     let height: Int
     let widthPhysicalMM = 125
-    let maxFPS = 30
+    let maxFPS = 60
 
     init(address: String, ssid: String, password: String, channel: UInt8, reservedTop: Int) throws {
         _ = try AccessoryMessages.WiFi(ssid: ssid, password: password, channel: channel)
@@ -28,7 +29,7 @@ struct ReceiverConfiguration {
     static func height(reservedTop: Int) -> Int {
         let rows = SmallDisplay.height - min(max(reservedTop, SmallDisplay.clearance.lowerBound),
                                              SmallDisplay.clearance.upperBound)
-        return max(320, Int((Double(rows) * 320 / 240 / 2).rounded()) * 2)
+        return max(320, Int((Double(rows) * Double(canvasWidth) / 240 / 2).rounded()) * 2)
     }
 
     static func wifiIPv4Address() -> String? {

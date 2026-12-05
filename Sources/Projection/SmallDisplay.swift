@@ -20,6 +20,7 @@ enum SmallDisplay {
             UIColor.black.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
             ctx.cgContext.clip(to: content)
+            ctx.cgContext.interpolationQuality = .high
             image.draw(in: rect)
         }
     }

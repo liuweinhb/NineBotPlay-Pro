@@ -9,9 +9,13 @@
     AVFrame *_frame;
     struct SwsContext *_scale;
     size_t _bytesWithoutFrame;
+    int _maximumWidth, _maximumHeight;
 }
 
 - (instancetype)initWithHEVC:(BOOL)hevc {
+    return [self initWithHEVC:hevc maximumWidth:240 maximumHeight:286];
+}
+- (instancetype)initWithHEVC:(BOOL)hevc maximumWidth:(int)width maximumHeight:(int)height {
     if (!(self = [super init])) return nil;
     enum AVCodecID codecID = hevc ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264;
     const AVCodec *codec = avcodec_find_decoder(codecID);
@@ -20,14 +24,17 @@
     _decoder = avcodec_alloc_context3(codec);
     _frame = av_frame_alloc();
     if (!_parser || !_decoder || !_frame) return nil;
+    _maximumWidth = MAX(1, MIN(width, 960));
+    _maximumHeight = MAX(1, MIN(height, 1280));
     _decoder->thread_count = 1;
+    _decoder->thread_type = FF_THREAD_SLICE;
     _decoder->max_pixels = 4096 * 2160;
     return avcodec_open2(_decoder, codec, NULL) < 0 ? nil : self;
 }
 
 - (CGImageRef)previewImage CF_RETURNS_RETAINED {
     if (_frame->width < 1 || _frame->height < 1) return NULL;
-    double scale = MIN(240.0 / _frame->width, 286.0 / _frame->height);
+    double scale = MIN((double)_maximumWidth / _frame->width, (double)_maximumHeight / _frame->height);
     int width = MAX(1, (int)(_frame->width * scale));
     int height = MAX(1, (int)(_frame->height * scale));
     _scale = sws_getCachedContext(_scale, _frame->width, _frame->height, _frame->format,

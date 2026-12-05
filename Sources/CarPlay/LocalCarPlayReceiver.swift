@@ -6,8 +6,9 @@ import Network
 /// screen/HID streams. No browser server or remote controller is opened.
 final class LocalCarPlayReceiver {
     private let queue = DispatchQueue(label: "NineRide.CarPlay.receiver")
-    private let frameLock = NSLock()
-    private var image: CGImage?
+    private let frames: CarPlayFrameStore
+
+    init(frames: CarPlayFrameStore) { self.frames = frames }
     private var decoder: NRCarPlayDecoder?
     private var codec: VideoCodec?
     private var listener: NWListener?
@@ -97,7 +98,7 @@ final class LocalCarPlayReceiver {
         }
     }
 
-    func lastFrame() -> CGImage? { frameLock.withLock { image } }
+    func lastFrame() -> CGImage? { frames.latest() }
 
     func stop() { queue.async { [self] in close() } }
 
@@ -126,7 +127,7 @@ final class LocalCarPlayReceiver {
     private func clearFrame() {
         decoder = nil
         codec = nil
-        frameLock.withLock { image = nil }
+        frames.publish(nil)
     }
 
     private func receive(_ connection: NWConnection, control: Control, config: ReceiverConfiguration,
@@ -211,9 +212,9 @@ final class LocalCarPlayReceiver {
 
     private func decode(_ data: Data, codec newCodec: VideoCodec) {
         if codec != newCodec {
-            decoder = NRCarPlayDecoder(hevc: newCodec == .h265)
+            decoder = NRCarPlayDecoder(hevc: newCodec == .h265, maximumWidth: 480, maximumHeight: 640)
             codec = newCodec
         }
-        if let frame = decoder?.decodeAccessUnit(data) { frameLock.withLock { image = frame } }
+        if let frame = decoder?.decodeAccessUnit(data) { frames.publish(frame) }
     }
 }

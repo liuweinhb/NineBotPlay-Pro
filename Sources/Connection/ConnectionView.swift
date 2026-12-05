@@ -3,6 +3,7 @@ import SwiftUI
 struct ConnectionView: View {
     @ObservedObject var connection: NinebotVehicleConnection
     @ObservedObject var session: ProjectionSession
+    @AppStorage("projection.quality") private var quality: ProjectionQuality = .compatible
     @State private var pairingConfirm = false
     @State private var forgetID: UUID?
     var body: some View {
@@ -60,14 +61,14 @@ struct ConnectionView: View {
             LabeledContent("画面来源", value: session.source.rawValue)
             if session.isRunning {
                 Button(role: .destructive) { session.stop() } label: {
-                    Label("停止投屏", systemImage: "stop.fill")
-                        .frame(maxWidth: .infinity, minHeight: 30)
+                    PrimaryActionLabel(title: "停止投屏", icon: "stop.fill")
                 }.buttonStyle(.borderedProminent).accessibilityIdentifier("stopProjection")
             } else {
-                Button { session.start() } label: {
-                    Label("一键开始投屏", systemImage: "play.rectangle.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 34)
+                Button {
+                    session.outputQuality = quality
+                    session.start()
+                } label: {
+                    PrimaryActionLabel(title: "一键开始投屏", icon: "play.rectangle.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
@@ -78,11 +79,16 @@ struct ConnectionView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if !session.hasProjectionPicture {
                     HStack {
-                        Text(session.source == .photo ? "请先在首页选择照片。" : "请先在 CarPlay 页启动画面。")
+                        Text(sourceHelp)
                         Spacer()
                         Button("改用主题") { session.source = .dashboard }.buttonStyle(.borderless)
                     }.font(.footnote)
                 }
+            }
+            if !session.isRunning {
+                Picker("仪表画质", selection: $quality) {
+                    ForEach(ProjectionQuality.allCases) { Text($0.rawValue).tag($0) }
+                }.onChange(of: quality) { _, value in session.outputQuality = value }
             }
             Text(session.status).font(.footnote).foregroundStyle(.secondary)
             if session.isRunning {
@@ -94,6 +100,14 @@ struct ConnectionView: View {
             }
         } header: {
             Text("2.4 英寸投屏")
+        }
+    }
+    private var sourceHelp: String {
+        switch session.source {
+        case .photo: return "请先在首页选择照片。"
+        case .music: return "请先在首页选择音频。"
+        case .carPlay: return "请先在 CarPlay 页启动画面。"
+        case .dashboard: return ""
         }
     }
 

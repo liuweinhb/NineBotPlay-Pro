@@ -10,6 +10,9 @@ struct HomeView: View {
     @StateObject private var settings = DialSettings()
     @StateObject private var telemetry = RideTelemetry()
     @StateObject private var session = ProjectionSession()
+    @StateObject private var music = MusicLibrary()
+    @AppStorage("projection.quality") private var projectionQuality: ProjectionQuality = .compatible
+    @State private var showMusic = false
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
     @AppStorage("display.backgroundRide") private var backgroundRide = true
     @State private var dockSelection: DockPage = .home
@@ -30,6 +33,9 @@ struct HomeView: View {
         .onAppear {
             session.configuration = settings.configuration
             session.reservedTop = reservedTop
+            session.outputQuality = projectionQuality
+            session.musicTheme = music.theme
+            session.musicSnapshot = music.snapshot
             if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
@@ -40,6 +46,9 @@ struct HomeView: View {
             session.configuration = config
             updateLocation()
         }
+        .onReceive(music.$snapshot) { session.musicSnapshot = $0 }
+        .onChange(of: music.theme) { _, value in session.musicTheme = value }
+        .onChange(of: projectionQuality) { _, value in session.outputQuality = value }
         .onChange(of: reservedTop) { _, value in session.reservedTop = value }
         .onChange(of: backgroundRide) { _, _ in updateLocation() }
         .onChange(of: session.source) { _, _ in updateLocation() }
@@ -67,6 +76,7 @@ struct HomeView: View {
                 session.source = .photo
             }
         }
+        .sheet(isPresented: $showMusic) { MusicSettingsView(music: music) }
         .sheet(isPresented: $showInfo) { info }
         .alert("清零本次骑行？", isPresented: $showReset) {
             Button("取消", role: .cancel) {}
@@ -168,7 +178,7 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.5.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.6.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))
@@ -203,6 +213,7 @@ struct HomeView: View {
             Picker("小屏来源", selection: $session.source) {
                 Text("主题").tag(ProjectionSource.dashboard)
                 Text("照片").tag(ProjectionSource.photo)
+                Text("音乐").tag(ProjectionSource.music)
                 if session.source == .carPlay { Text("CarPlay").tag(ProjectionSource.carPlay) }
             }.pickerStyle(.segmented)
             if session.source == .dashboard {
@@ -210,7 +221,7 @@ struct HomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.15)))
                     .frame(maxWidth: .infinity).accessibilityIdentifier("dialPreview")
                 Button { showEditor = true } label: {
-                    Label("自定义显示内容", systemImage: "slider.horizontal.3").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 5)
+                    PrimaryActionLabel(title: "自定义显示内容", icon: "slider.horizontal.3")
                 }.buttonStyle(.borderedProminent).accessibilityIdentifier("editContents")
                 Toggle("演示模式", isOn: $demo).font(.subheadline)
                 if demo {
@@ -229,9 +240,32 @@ struct HomeView: View {
                     Image(uiImage: SmallDisplay.compose(photo, reservedTop: reservedTop, fill: false))
                         .clipShape(.rect(cornerRadius: 14))
                 }
-                Button("选图与裁切", systemImage: "crop") { showPhotoEditor = true }.buttonStyle(.borderedProminent)
+                Button { showPhotoEditor = true } label: {
+                    PrimaryActionLabel(title: "选图与裁切", icon: "crop")
+                }.buttonStyle(.borderedProminent)
+            } else if session.source == .music {
+                MusicDial(theme: music.theme, music: music.snapshot.hasTrack ? music.snapshot : .sample,
+                          reservedTop: reservedTop, accent: settings.configuration.accent.color)
+                    .clipShape(.rect(cornerRadius: 14))
+                Button { showMusic = true } label: {
+                    PrimaryActionLabel(title: "歌曲、封面与歌词", icon: "music.note")
+                }.buttonStyle(.borderedProminent)
+                 .accessibilityIdentifier("musicSettings")
+                if music.snapshot.hasTrack {
+                    Slider(value: Binding(get: { Double(music.snapshot.second) }, set: { music.seek($0) }),
+                           in: 0...Double(music.snapshot.duration))
+                        .accessibilityLabel("音乐进度")
+                    Button(music.snapshot.playing ? "暂停音乐" : "播放音乐",
+                           systemImage: music.snapshot.playing ? "pause.fill" : "play.fill") { music.togglePlayback() }
+                        .buttonStyle(.bordered)
+                }
             } else {
-                if let image = session.carPlayPreview { Image(uiImage: image).clipShape(.rect(cornerRadius: 14)) }
+                if session.hasCarPlayFrame {
+                    CarPlayPhonePreview(frames: session.phoneFrames, reservedTop: reservedTop)
+                        .aspectRatio(0.75, contentMode: .fit)
+                        .frame(maxWidth: 265)
+                        .clipShape(.rect(cornerRadius: 14))
+                }
                 Text(session.carPlayStatus).font(.footnote).foregroundStyle(.secondary)
             }
             Stepper("状态栏留白 · \(reservedTop) px", value: $reservedTop,
@@ -260,6 +294,12 @@ struct HomeView: View {
                 var alternate = DialConfiguration.preset(theme); alternate.primary = .custom; alternate.customText = "骑行自由探索城市边界"; alternate.secondary = [.vehicleBattery, .voltage, .power]
                 let stress = ImageRenderer(content: DialView(configuration: alternate, snapshot: DialSnapshot())); stress.scale = 3
                 try stress.uiImage?.pngData()?.write(to: directory.appendingPathComponent(theme.rawValue + "-unknown.png"))
+            }
+            for theme in MusicTheme.allCases {
+                let view = MusicDial(theme: theme, music: .sample, reservedTop: 34, accent: DialAccent.mint.color)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 3
+                try renderer.uiImage?.pngData()?.write(to: directory.appendingPathComponent("music-" + theme.rawValue + ".png"))
             }
         } catch { print("Theme export failed: \(error)") }
     }
