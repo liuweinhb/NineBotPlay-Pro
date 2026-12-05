@@ -107,7 +107,7 @@ import Combine
         }
     }
     var diagnostics: String {
-        "NineRide 0.3.0 / iOS \(UIDevice.current.systemVersion)\n" +
+        "NineRide 0.3.1 / iOS \(UIDevice.current.systemVersion)\n" +
         "MZ MIX 2024 / dashboard 1.5.6 (user supplied)\n" +
         "session=\(status)\nBLE=\(connection.phase.rawValue)\n" +
         "MTU=\(connection.videoMTU) bytes=\(connection.videoBytesSent) frames=\(frames) skipped=\(dropped)\n" +

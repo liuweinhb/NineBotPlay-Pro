@@ -71,16 +71,12 @@ struct HomeView: View {
                         }
                         Text("仅前台累计；定位无效的路段不会估算里程。进入后台自动暂停。").font(.caption).foregroundStyle(.secondary)
                     }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                    Text("独立开发 · 实验版 0.3.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                    Text("独立开发 · 实验版 0.3.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }.padding(20)
             }.background(Color(red: 0.035, green: 0.045, blue: 0.065))
                 .navigationTitle("九号出行").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink { ConnectionView(connection: session.connection, session: session) } label: {
-                            Label("连接", systemImage: "antenna.radiowaves.left.and.right")
-                        }.accessibilityIdentifier("connectVehicle")
-                    }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    connectionDock.padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
                 }
                 .tint(settings.configuration.accent.color)
                 .onAppear {
@@ -113,6 +109,31 @@ struct HomeView: View {
                     Button("清零", role: .destructive) { telemetry.resetRide() }
                 } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
         }
+    }
+    private var connectionDock: some View {
+        NavigationLink { ConnectionView(connection: session.connection, session: session) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(settings.configuration.accent.color)
+                    .frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("连接车辆").font(.headline)
+                    Text(session.isRunning ? "查看投屏状态" : "配对车辆 · 开始投屏")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.primary).padding(.horizontal, 22).padding(.vertical, 12)
+            .frame(maxWidth: 360).contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .modifier(DockGlass())
+        .accessibilityIdentifier("connectVehicle")
+        .accessibilityLabel("连接车辆")
+        .accessibilityHint("打开车辆配对和投屏页面")
+        .frame(maxWidth: .infinity)
     }
     private var previewCard: some View {
         VStack(spacing: 14) {
@@ -215,6 +236,24 @@ struct DialEditor: View {
                 .confirmationDialog("恢复当前主题默认配置？", isPresented: $confirmReset, titleVisibility: .visible) {
                     Button("恢复默认", role: .destructive) { settings.reset() }
                 }
+        }
+    }
+}
+
+/// Native Liquid Glass on iOS 26+, with a material fallback for older systems.
+private struct DockGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content
+                .background {
+                    if reduceTransparency { Capsule().fill(Color(white: 0.16)) }
+                    else { Capsule().fill(.ultraThinMaterial) }
+                }
+                .overlay(Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
         }
     }
 }
