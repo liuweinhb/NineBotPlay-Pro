@@ -138,11 +138,11 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.4.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.4.2").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))
-        .navigationTitle("九号出行")
+        .navigationTitle("NineBotPlay Pro")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -212,7 +212,7 @@ struct HomeView: View {
                 Section("你的设备") { Text("MZ MIX 2024 · 仪表 1.5.6"); Text("240 × 320 · 已收到实车配对和出画反馈") }
                 Section("自由定义") { Text("8 套不同布局，主内容任选，副内容最多 3 项。配置按主题保存，手机预览和投屏使用同一渲染器。"); Text("手机电量和车辆电量是不同的数据源。车辆电量、总线电压和电机功率通过蓝牙读取，无有效回复时显示 —。") }
                 Section("当前限制") { Text("MZ MIX 2024 / 1.5.6 已有实车出画反馈。锁屏效果取决于系统和安装容器的后台能力。强制退出 App 会结束投屏。"); Text("LiveContainer 提示数据文件夹未创建时，请在应用设置的容器中创建数据文件夹并设为默认。") }
-            }.navigationTitle("关于九号出行").toolbar { Button("完成") { showInfo = false } }
+            }.navigationTitle("关于NineBotPlay Pro").toolbar { Button("完成") { showInfo = false } }
         }
     }
     #if DEBUG

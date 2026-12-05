@@ -27,7 +27,7 @@ final class LaunchTests: XCTestCase {
     }
     func testColdLaunchAndVehiclePage() {
         let app = XCUIApplication(); app.launch()
-        XCTAssertTrue(app.navigationBars["九号出行"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 15))
         let link = app.buttons["connectVehicle"]
         for _ in 0..<5 { if link.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(link.waitForExistence(timeout: 5)); link.tap()
@@ -35,7 +35,7 @@ final class LaunchTests: XCTestCase {
         XCTAssertTrue(app.buttons["scanVehicles"].exists)
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; add(attachment)
         app.terminate(); app.launch()
-        XCTAssertTrue(app.navigationBars["九号出行"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 10))
         let carPlay = app.buttons["carPlayDock"]
         XCTAssertTrue(carPlay.isHittable)
         carPlay.tap()
