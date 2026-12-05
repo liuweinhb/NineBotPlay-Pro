@@ -242,7 +242,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         }
     }
     var diagnostics: String {
-        "NineBotPlay Pro 0.4.2 / iOS \(UIDevice.current.systemVersion)\n" +
+        "NineBotPlay Pro 0.4.3 / iOS \(UIDevice.current.systemVersion)\n" +
         "MZ MIX 2024 / dashboard 1.5.6 (user supplied)\n" +
         "session=\(status)\nBLE=\(connection.phase.rawValue)\n" +
         "MTU=\(connection.videoMTU) bytes=\(connection.videoBytesSent) frames=\(frames) skipped=\(dropped)\n" +

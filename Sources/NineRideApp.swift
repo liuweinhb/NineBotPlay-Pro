@@ -10,7 +10,7 @@ struct HomeView: View {
     @StateObject private var session = ProjectionSession()
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
     @AppStorage("display.backgroundRide") private var backgroundRide = true
-    @State private var dockSelection: DockPage?
+    @State private var dockSelection: DockPage = .home
     @State private var showPhotoEditor = false
     @State private var demo = true
     @State private var demoSpeed = 36.0
@@ -23,21 +23,24 @@ struct HomeView: View {
         var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
     }
     var body: some View {
-        NavigationStack {
-            switch dockSelection {
-            case .connection:
-                ConnectionView(connection: session.connection, session: session)
-                    .toolbar { homeToolbar }
-            case .carPlay:
-                CarPlayCastView(session: session) { openDock(.connection) }
-                    .toolbar { homeToolbar }
-            case nil:
+        TabView(selection: $dockSelection) {
+            NavigationStack {
                 dashboardHome
-            }
+                    .toolbar(.hidden, for: .tabBar)
+            }.tag(DockPage.home)
+            NavigationStack {
+                ConnectionView(connection: session.connection, session: session)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.hidden, for: .tabBar)
+            }.tag(DockPage.connection)
+            NavigationStack {
+                CarPlayCastView(session: session) { openDock(.connection) }
+                    .toolbar(.hidden, for: .tabBar)
+            }.tag(DockPage.carPlay)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SlidingDock(selection: dockSelection, accent: settings.configuration.accent.color, onSelect: openDock)
-                .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
+                .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 6)
         }
         .tint(settings.configuration.accent.color)
         .onAppear {
@@ -138,18 +141,12 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.4.2").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.4.3").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))
         .navigationTitle("NineBotPlay Pro")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private var homeToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button("首页", systemImage: "chevron.left") { dockSelection = nil }
-        }
     }
 
     private var photoURL: URL {

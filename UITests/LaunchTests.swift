@@ -41,13 +41,18 @@ final class LaunchTests: XCTestCase {
         carPlay.tap()
         XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["carWithinAddress"].exists)
-        let carPlayCenter = carPlay.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.5))
-        let connectionCenter = link.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+        let home = app.buttons["homeDock"]
+        let carPlayCenter = carPlay.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let connectionCenter = link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let homeCenter = home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         carPlayCenter.press(forDuration: 0.08, thenDragTo: connectionCenter)
         XCTAssertTrue(app.navigationBars["连接车辆"].waitForExistence(timeout: 5))
-        XCTAssertTrue(link.isHittable)
-        connectionCenter.press(forDuration: 0.08, thenDragTo: carPlayCenter)
+        connectionCenter.press(forDuration: 0.08, thenDragTo: homeCenter)
+        XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 5))
+        homeCenter.press(forDuration: 0.08, thenDragTo: carPlayCenter)
         XCTAssertTrue(app.navigationBars["CarPlay"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["carWithinAddress"].exists)
+        home.tap()
+        XCTAssertTrue(app.navigationBars["NineBotPlay Pro"].waitForExistence(timeout: 5))
     }
 }
