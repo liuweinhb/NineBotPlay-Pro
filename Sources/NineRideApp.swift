@@ -43,7 +43,7 @@ struct HomeView: View {
                             ForEach(DialTheme.allCases) { theme in
                                 Button { settings.choose(theme) } label: {
                                     VStack(alignment: .leading, spacing: 9) {
-                                        DialView(configuration: .preset(theme), snapshot: .sample)
+                                        DialView(configuration: settings.savedConfiguration(for: theme), snapshot: .sample)
                                             .scaleEffect(0.5).frame(width: 120, height: 160).clipped().clipShape(RoundedRectangle(cornerRadius: 12))
                                             .accessibilityHidden(true)
                                         HStack(spacing: 3) {

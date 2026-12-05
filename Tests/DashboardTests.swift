@@ -59,6 +59,7 @@ final class DashboardTests: XCTestCase {
         }
         XCTAssertNil(DialSnapshot().progress(.speed))
         XCTAssertEqual(DialSnapshot(speed: 120).progress(.speed), 1)
+        XCTAssertEqual(DialSnapshot.sample.value(.clock, custom: ""), "21:48")
     }
     func testTripRejectsGPSGapsJumpsAndStationaryDrift() {
         let date = Date()

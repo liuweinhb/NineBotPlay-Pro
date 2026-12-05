@@ -165,7 +165,7 @@ struct DialView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.085))
                 VStack(spacing: 0) { Spacer(); Rectangle().fill(.black).frame(height: 3); Spacer() }
-                Text(value(c.primary)).font(.system(size: c.primary == .custom ? 36 : 70, weight: .black, design: .rounded)).monospacedDigit().minimumScaleFactor(0.3).lineLimit(1).padding(12)
+                Text(value(c.primary)).font(.system(size: c.primary == .custom ? 26 : 70, weight: .black, design: .rounded)).monospacedDigit().minimumScaleFactor(c.primary == .custom ? 0.75 : 0.3).lineLimit(c.primary == .custom ? 2 : 1).padding(12)
                 HStack { Capsule().fill(color).frame(width: 4, height: 18); Spacer(); Capsule().fill(color).frame(width: 4, height: 18) }.padding(.horizontal, 4)
             }.frame(height: c.secondary.isEmpty ? 196 : 146)
             if !c.primary.unit.isEmpty { Text(c.primary.unit).font(.system(size: 12, weight: .bold)).foregroundStyle(color) }
@@ -197,10 +197,10 @@ struct DialView: View {
         }.frame(maxHeight: .infinity)
     }
     private var terminal: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack { Text("SYS.READY"); Spacer(); Text("▰▰▰") }.font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(color)
             Rectangle().fill(color).frame(height: 2)
-            readout(c.primary, size: c.primary == .custom ? 32 : 68, alignment: .leading).padding(.vertical, 8)
+            readout(c.primary, size: 40, alignment: .leading).frame(height: 80)
             ForEach(Array(c.secondary.enumerated()), id: \.element) { index, field in
                 HStack(alignment: .center, spacing: 6) {
                     Text(String(format: "%02d", index + 1)).font(.system(size: 10, design: .monospaced)).foregroundStyle(color)
@@ -208,7 +208,7 @@ struct DialView: View {
                     Spacer(minLength: 0)
                     Text(value(field)).font(.system(size: 22, weight: .bold, design: .monospaced)).minimumScaleFactor(0.35).lineLimit(1)
                     Text(field.unit).font(.system(size: 9)).foregroundStyle(color)
-                }.padding(.vertical, 6).overlay(alignment: .bottom) { Rectangle().fill(color.opacity(0.2)).frame(height: 1) }
+                }.frame(height: 32).overlay(alignment: .bottom) { Rectangle().fill(color.opacity(0.2)).frame(height: 1) }
             }
             Spacer(minLength: 0)
             Text("_ YOUR RIDE. YOUR RULES.").font(.system(size: 9, weight: .bold, design: .monospaced)).foregroundStyle(color.opacity(0.7))

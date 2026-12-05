@@ -101,7 +101,8 @@ struct DialConfiguration: Codable, Equatable {
         let theme = DialTheme(rawValue: selected) ?? .pulse
         configuration = (saved[theme.rawValue] ?? .preset(theme)).normalized()
     }
-    func choose(_ theme: DialTheme) { configuration = (saved[theme.rawValue] ?? .preset(theme)).normalized() }
+    func savedConfiguration(for theme: DialTheme) -> DialConfiguration { (saved[theme.rawValue] ?? .preset(theme)).normalized() }
+    func choose(_ theme: DialTheme) { configuration = savedConfiguration(for: theme) }
     func reset() { configuration = .preset(configuration.theme) }
     func setPrimary(_ field: DialField) {
         var next = configuration; next.primary = field; configuration = next.normalized()
@@ -140,7 +141,7 @@ struct DialSnapshot {
     func value(_ field: DialField, custom: String) -> String {
         switch field {
         case .speed: return speed.map(String.init) ?? "—"
-        case .clock: return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits))
+        case .clock: return String(format: "%02d:%02d", Calendar.current.component(.hour, from: date), Calendar.current.component(.minute, from: date))
         case .trip: return trip.map { String(format: "%.1f", $0) } ?? "—"
         case .duration: return duration.map { String(format: "%02d:%02d", Int(max(0, $0)) / 3600, Int(max(0, $0)) / 60 % 60) } ?? "—"
         case .heading: return heading.map { String(Int($0.rounded()) % 360) } ?? "—"
