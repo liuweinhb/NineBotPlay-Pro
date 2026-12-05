@@ -1,5 +1,25 @@
 import XCTest
 final class LaunchTests: XCTestCase {
+    func testCustomContentSurvivesColdLaunch() {
+        let app = XCUIApplication(); app.launch()
+        let edit = app.buttons["editContents"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 15)); edit.tap()
+        let picker = app.buttons["primaryPicker"]
+        for _ in 0..<4 { if picker.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(picker.waitForExistence(timeout: 5)); picker.tap()
+        app.buttons["自定义文字"].tap()
+        let field = app.textFields["customText"]
+        for _ in 0..<5 { if field.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(field.isHittable); field.tap()
+        let old = field.value as? String ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "Night Ride")
+        app.buttons["finishEditing"].tap()
+        app.terminate(); app.launch()
+        XCTAssertTrue(edit.waitForExistence(timeout: 15)); edit.tap()
+        for _ in 0..<5 { if field.isHittable { break }; app.swipeUp() }
+        XCTAssertEqual(field.value as? String, "Night Ride")
+        let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.lifetime = .keepAlways; add(attachment)
+    }
     func testColdLaunchAndVehiclePage() {
         let app = XCUIApplication(); app.launch()
         XCTAssertTrue(app.navigationBars["九号出行"].waitForExistence(timeout: 15))

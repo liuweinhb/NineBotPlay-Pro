@@ -11,6 +11,7 @@ final class RideTelemetry: NSObject, ObservableObject, CLLocationManagerDelegate
     private let manager = CLLocationManager()
     private var timer: Timer?
     private var lastFix: CLLocation?
+    private var lastTelemetryDate: Date?
     private var distance = 0.0
     private var accumulated: TimeInterval = 0
     private var segmentStart: Date?
@@ -49,8 +50,9 @@ final class RideTelemetry: NSObject, ObservableObject, CLLocationManagerDelegate
         snapshot.phoneBattery = battery < 0 ? nil : Int((battery * 100).rounded())
         snapshot.trip = hasRide ? distance / 1000 : nil
         snapshot.duration = hasRide ? accumulated + (segmentStart.map { max(0, Date().timeIntervalSince($0)) } ?? 0) : nil
-        if let fix = lastFix, Date().timeIntervalSince(fix.timestamp) > 10 {
+        if let date = lastTelemetryDate, Date().timeIntervalSince(date) > 10 {
             snapshot.speed = nil; snapshot.heading = nil; snapshot.altitude = nil; lastFix = nil
+            lastTelemetryDate = nil
             if enabled { status = "GPS 信号已过期" }
         }
     }
@@ -69,6 +71,7 @@ final class RideTelemetry: NSObject, ObservableObject, CLLocationManagerDelegate
         }
         if recording, let previous = lastFix { distance += Self.validDistance(from: previous, to: fix) }
         lastFix = fix
+        lastTelemetryDate = fix.timestamp
         snapshot.speed = fix.speed >= 0 ? Int((fix.speed * 3.6).rounded()) : nil
         snapshot.heading = fix.course >= 0 && fix.speed >= 1 ? fix.course : nil
         snapshot.altitude = fix.verticalAccuracy >= 0 && fix.verticalAccuracy <= 30 ? fix.altitude : nil
