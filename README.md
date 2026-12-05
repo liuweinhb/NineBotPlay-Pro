@@ -70,9 +70,9 @@ iPhone 仍需要加入一个 Wi-Fi 局域网来启动本机 CarPlay。Wi-Fi 可�
 5. 未出画时先导出诊断；不要以手机显示发送字节判定仪表兼容。
 
 ## 构建与验证
-GitHub Actions 会从官方 FFmpeg n7.1.1 构建 MPEG-2 编码与 H.264/HEVC 解码静态库，分别编译 arm64 真机和模拟器版本；执行协议/编码、配置保存、GPS 里程过滤和全部主题渲染测试，以及冷启动、连接页面 UI 测试，上传结果包和截图。云端测试不代替 LiveContainer 和实车测试。
+GitHub Actions 默认使用官方 FFmpeg n7.1.1 构建 arm64 真机 IPA 并上传对应源码。需要模拟器验证时，在手动运行工作流时开启 `run_simulator_tests`。开启 `capture_dock_video` 会运行模拟器测试并录制交互。
 
-本地 macOS：安装 Xcode 27、XcodeGen；依次执行 scripts/build-ffmpeg.sh、scripts/build-ipa.sh、scripts/test-simulator.sh。
+本地 macOS 安装 Xcode 27 和 XcodeGen 后，执行 `scripts/build-ffmpeg.sh` 和 `scripts/build-ipa.sh` 构建 IPA。模拟器测试可另行运行 `scripts/test-simulator.sh`。
 
 产物含可重新签名 IPA、源码、FFmpeg 源码和用于重新链接的目标文件。应用使用 AGPL-3.0；依赖说明见 THIRD_PARTY_NOTICES.md。官方 IPA、反汇编、密钥和用户车辆日志均不上传 GitHub。
 

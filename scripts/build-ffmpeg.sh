@@ -5,7 +5,11 @@ mkdir -p vendor dist
 if [ ! -d vendor/ffmpeg/.git ]; then
   git clone --depth 1 --branch n7.1.1 https://github.com/FFmpeg/FFmpeg.git vendor/ffmpeg
 fi
-for sdk in iphoneos iphonesimulator; do
+sdks=(iphoneos)
+if [[ "${FFMPEG_SIMULATOR:-true}" == true ]]; then
+  sdks+=(iphonesimulator)
+fi
+for sdk in "${sdks[@]}"; do
   prefix="$PWD/vendor/ffmpeg-$sdk"
   [ -f "$prefix/lib/libavcodec.a" ] && continue
   mkdir -p "vendor/build-$sdk"

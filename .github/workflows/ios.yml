@@ -1,9 +1,13 @@
-name: Build and verify IPA
+name: Build IPA
 on:
   workflow_dispatch:
     inputs:
+      run_simulator_tests:
+        description: Run iOS simulator tests
+        type: boolean
+        default: false
       capture_dock_video:
-        description: Record simulator interaction tests
+        description: Run simulator tests and record interactions
         type: boolean
         default: false
 permissions:
@@ -22,6 +26,8 @@ jobs:
             vendor/ffmpeg-iphonesimulator
           key: ffmpeg-7.1.1-arm64-ios17-v2-codecs
       - name: Build MPEG-2 encoder
+        env:
+          FFMPEG_SIMULATOR: ${{ inputs.run_simulator_tests || inputs.capture_dock_video }}
         run: bash scripts/build-ffmpeg.sh
       - name: Build device IPA
         run: bash scripts/build-ipa.sh
@@ -37,12 +43,13 @@ jobs:
             dist/FFmpeg-LICENSE.txt
           if-no-files-found: error
       - name: Test cold launch, pairing protocol and encoder
+        if: ${{ inputs.run_simulator_tests || inputs.capture_dock_video }}
         timeout-minutes: 20
         env:
           CAPTURE_DOCK_VIDEO: ${{ inputs.capture_dock_video }}
         run: bash scripts/test-simulator.sh
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ always() && (inputs.run_simulator_tests || inputs.capture_dock_video) }}
         with:
           name: NineBotPlay-Pro-0.6.2-build
           path: |
