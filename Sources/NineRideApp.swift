@@ -10,7 +10,7 @@ struct HomeView: View {
     @StateObject private var session = ProjectionSession()
     @AppStorage("display.reservedTop") private var reservedTop = SmallDisplay.defaultReservedTop
     @AppStorage("display.backgroundRide") private var backgroundRide = true
-    @State private var dockPath: [DockPage] = []
+    @State private var dockSelection: DockPage?
     @State private var showPhotoEditor = false
     @State private var demo = true
     @State private var demoSpeed = 36.0
@@ -23,73 +23,20 @@ struct HomeView: View {
         var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
     }
     var body: some View {
-        NavigationStack(path: $dockPath) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("小屏，也有自己的个性。").font(.title3.bold())
-                            Text("MZ MIX 2024  ·  240 × 320").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button { showInfo = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("适配说明")
-                    }
-                    previewCard
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("8 种构图，自由定义").font(.headline)
-                            Text("横向滑动选择 · 每套单独保存内容").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(DialTheme.allCases) { theme in
-                                Button { settings.choose(theme) } label: {
-                                    VStack(alignment: .leading, spacing: 9) {
-                                        DialView(configuration: settings.savedConfiguration(for: theme), snapshot: .sample, reservedTop: reservedTop)
-                                            .scaleEffect(0.5).frame(width: 120, height: 160).clipped().clipShape(RoundedRectangle(cornerRadius: 12))
-                                            .accessibilityHidden(true)
-                                        HStack(spacing: 3) {
-                                            Text(theme.title).font(.caption.bold())
-                                            if theme == settings.configuration.theme { Image(systemName: "checkmark.circle.fill").font(.caption) }
-                                        }.foregroundStyle(theme == settings.configuration.theme ? settings.configuration.accent.color : .white)
-                                    }.padding(10).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
-                                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(theme == settings.configuration.theme ? settings.configuration.accent.color : .clear, lineWidth: 1.5))
-                                }.buttonStyle(.plain).accessibilityIdentifier("theme.\(theme.rawValue)")
-                            }
-                        }.padding(2)
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack { Text("本次骑行").font(.headline); Spacer(); Text(telemetry.recording ? "记录中" : "已暂停").font(.caption).foregroundStyle(.secondary) }
-                        HStack {
-                            Text(telemetry.snapshot.value(.trip, custom: "") + " km").font(.title2.bold()).monospacedDigit()
-                            Spacer(); Text(telemetry.snapshot.value(.duration, custom: "")).font(.title2.bold()).monospacedDigit()
-                        }
-                        HStack {
-                            Button(telemetry.recording ? "暂停记录" : "开始 / 继续记录") {
-                                if telemetry.recording { telemetry.pauseRide() }
-                                else { demo = false; telemetry.startRide() }
-                            }.buttonStyle(.borderedProminent).foregroundStyle(.black)
-                            Spacer(); Button("清零", role: .destructive) { showReset = true }
-                        }
-                        Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
-                    }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                    Text("独立开发 · 实验版 0.4.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                }.padding(20)
-            }.background(Color(red: 0.035, green: 0.045, blue: 0.065))
-                .navigationTitle("九号出行").navigationBarTitleDisplayMode(.inline)
-                .navigationDestination(for: DockPage.self) { page in
-                    switch page {
-                    case .connection:
-                        ConnectionView(connection: session.connection, session: session)
-                    case .carPlay:
-                        CarPlayCastView(session: session) { openDock(.connection) }
-                    }
-                }
+        NavigationStack {
+            switch dockSelection {
+            case .connection:
+                ConnectionView(connection: session.connection, session: session)
+                    .toolbar { homeToolbar }
+            case .carPlay:
+                CarPlayCastView(session: session) { openDock(.connection) }
+                    .toolbar { homeToolbar }
+            case nil:
+                dashboardHome
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SlidingDock(selection: dockPath.last, accent: settings.configuration.accent.color, onSelect: openDock)
+            SlidingDock(selection: dockSelection, accent: settings.configuration.accent.color, onSelect: openDock)
                 .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
         }
         .tint(settings.configuration.accent.color)
@@ -138,6 +85,73 @@ struct HomeView: View {
             Button("清零", role: .destructive) { telemetry.resetRide() }
         } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
     }
+
+    private var dashboardHome: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("小屏，也有自己的个性。").font(.title3.bold())
+                        Text("MZ MIX 2024  ·  240 × 320").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button { showInfo = true } label: { Image(systemName: "info.circle") }.accessibilityLabel("适配说明")
+                }
+                previewCard
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("8 种构图，自由定义").font(.headline)
+                        Text("横向滑动选择 · 每套单独保存内容").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(DialTheme.allCases) { theme in
+                            Button { settings.choose(theme) } label: {
+                                VStack(alignment: .leading, spacing: 9) {
+                                    DialView(configuration: settings.savedConfiguration(for: theme), snapshot: .sample, reservedTop: reservedTop)
+                                        .scaleEffect(0.5).frame(width: 120, height: 160).clipped().clipShape(RoundedRectangle(cornerRadius: 12))
+                                        .accessibilityHidden(true)
+                                    HStack(spacing: 3) {
+                                        Text(theme.title).font(.caption.bold())
+                                        if theme == settings.configuration.theme { Image(systemName: "checkmark.circle.fill").font(.caption) }
+                                    }.foregroundStyle(theme == settings.configuration.theme ? settings.configuration.accent.color : .white)
+                                }.padding(10).background(.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+                                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(theme == settings.configuration.theme ? settings.configuration.accent.color : .clear, lineWidth: 1.5))
+                            }.buttonStyle(.plain).accessibilityIdentifier("theme.\(theme.rawValue)")
+                        }
+                    }.padding(2)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack { Text("本次骑行").font(.headline); Spacer(); Text(telemetry.recording ? "记录中" : "已暂停").font(.caption).foregroundStyle(.secondary) }
+                    HStack {
+                        Text(telemetry.snapshot.value(.trip, custom: "") + " km").font(.title2.bold()).monospacedDigit()
+                        Spacer(); Text(telemetry.snapshot.value(.duration, custom: "")).font(.title2.bold()).monospacedDigit()
+                    }
+                    HStack {
+                        Button(telemetry.recording ? "暂停记录" : "开始 / 继续记录") {
+                            if telemetry.recording { telemetry.pauseRide() }
+                            else { demo = false; telemetry.startRide() }
+                        }.buttonStyle(.borderedProminent).foregroundStyle(.black)
+                        Spacer(); Button("清零", role: .destructive) { showReset = true }
+                    }
+                    Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
+                }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
+                Text("独立开发 · 实验版 0.4.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            }.padding(20)
+        }
+        .background(Color(red: 0.035, green: 0.045, blue: 0.065))
+        .navigationTitle("九号出行")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var homeToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("首页", systemImage: "chevron.left") { dockSelection = nil }
+        }
+    }
+
     private var photoURL: URL {
         URL.documentsDirectory.appending(path: "NineRideCastPhoto.jpg")
     }
@@ -153,8 +167,7 @@ struct HomeView: View {
     }
 
     private func openDock(_ page: DockPage) {
-        guard dockPath.last != page else { return }
-        dockPath = [page]
+        dockSelection = page
     }
 
     private var previewCard: some View {

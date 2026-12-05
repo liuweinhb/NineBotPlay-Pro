@@ -34,7 +34,8 @@ struct SlidingDock: View {
         }
         .frame(maxWidth: 360)
         .contentShape(Capsule())
-        .simultaneousGesture(DragGesture(minimumDistance: 12)
+        .modifier(DockGlass())
+        .highPriorityGesture(DragGesture(minimumDistance: 12)
             .updating($drag) { value, state, _ in
                 let movement = value.translation
                 if abs(movement.width) > abs(movement.height) { state = movement.width }
@@ -44,7 +45,6 @@ struct SlidingDock: View {
                 guard abs(movement.width) > 30, abs(movement.width) > abs(movement.height) else { return }
                 onSelect(movement.width > 0 ? .carPlay : .connection)
             })
-        .modifier(DockGlass())
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: selection)
         .frame(maxWidth: .infinity)
     }
