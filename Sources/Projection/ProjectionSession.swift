@@ -75,7 +75,7 @@ import Combine
         guard Date().timeIntervalSince(deadline) < 8 else { stop("仪表未确认小屏心跳，已停止发送；请导出诊断"); return }
         guard receiverResponded else { status = "等待仪表心跳确认"; return }
         guard !encoding, connection.videoQueueEmpty, let encoder else { dropped += 1; return }
-        let renderer = ImageRenderer(content: DialView(theme: theme, speed: speed, demo: false))
+        let renderer = ImageRenderer(content: DialView(theme: theme, speed: speed, demo: false, connected: true))
         renderer.scale = 1; renderer.isOpaque = true
         guard let image = renderer.cgImage else { stop("无法生成表盘画面"); return }
         encoding = true; let generation = epoch

@@ -19,6 +19,7 @@ struct DialView: View {
     let theme: DialTheme
     let speed: Int?
     let demo: Bool
+    var connected: Bool = false
     var body: some View {
         VStack(spacing: 10) {
             HStack { Text("N / RIDE").fontWeight(.black); Spacer(); Image(systemName: demo ? "play.circle" : "location.fill") }
@@ -41,7 +42,7 @@ struct DialView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) { Text("电压").font(.system(size: 14)); Text(demo ? "72.6 V" : "— V").font(.system(size: 25, weight: .bold, design: .rounded)) }
             }
-            Text(demo ? "演示数据" : "GPS 速度 · 车辆未连接").font(.system(size: 12, weight: .medium)).foregroundStyle(theme.ink.opacity(0.65))
+            Text(demo ? "演示数据" : (connected ? "GPS 速度 · 车辆电量未接入" : "GPS 速度 · 车辆未连接")).font(.system(size: 12, weight: .medium)).foregroundStyle(theme.ink.opacity(0.65))
         }.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 12)
             .frame(width: 240, height: 320).foregroundStyle(theme.ink).background(theme.background)
     }
@@ -100,7 +101,7 @@ struct HomeView: View {
                     }
                     VStack(spacing: 16) {
                         HStack { Label(demo ? "主题预览" : "GPS 预览", systemImage: "circle.inset.filled"); Spacer(); Text("240 × 320") }.font(.caption).foregroundStyle(.secondary)
-                        DialView(theme: theme, speed: demo ? Int(demoSpeed) : location.speed, demo: demo)
+                        DialView(theme: theme, speed: demo ? Int(demoSpeed) : location.speed, demo: demo, connected: session.connection.phase == .active)
                             .clipShape(RoundedRectangle(cornerRadius: 20))
                             .overlay(RoundedRectangle(cornerRadius: 20).stroke(.white.opacity(0.15)))
                             .shadow(color: theme.accent.opacity(0.12), radius: 24)
@@ -146,7 +147,7 @@ struct HomeView: View {
                 }
                 .tint(theme == .daylight ? .cyan : theme.accent)
                 .onChange(of: demo) { _, value in if value { location.stop() } else { location.start() } }
-                .onChange(of: phase) { _, value in if value == .active && !demo { location.start() } else if value != .active { location.stop(); if session.isRunning { session.stop("应用进入后台，已暂停投屏") } } }
+                .onChange(of: phase) { _, value in if value == .active && !demo { location.start() } else if value == .background { location.stop(); if session.isRunning { session.stop("应用进入后台，已暂停投屏") } } }
                 .sheet(isPresented: $showInfo) {
                     NavigationStack { List {
                         Section("你的设备") { Text("九号 MZ MIX 2024"); Text("仪表固件 1.5.6"); Text("iOS 27 及以上 · 尚待实机验证") }
