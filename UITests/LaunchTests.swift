@@ -12,7 +12,7 @@ final class LaunchTests: XCTestCase {
         for _ in 0..<4 { if custom.isHittable { break }; app.swipeUp() }
         custom.tap()
         // Navigation-link pickers keep the selection list open until Back.
-        if !app.buttons["finishEditing"].exists { app.navigationBars.buttons.firstMatch.tap() }
+        if !picker.waitForExistence(timeout: 2) { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(picker.label.contains("自定义文字"))
         let field = app.textFields["customText"]
         for _ in 0..<5 { if field.isHittable { break }; app.swipeUp() }
