@@ -7,7 +7,13 @@ final class LaunchTests: XCTestCase {
         let picker = app.buttons["primaryPicker"]
         for _ in 0..<4 { if picker.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(picker.waitForExistence(timeout: 5)); picker.tap()
-        app.buttons["自定义文字"].tap()
+        let custom = app.buttons["自定义文字"]
+        XCTAssertTrue(custom.waitForExistence(timeout: 5))
+        for _ in 0..<4 { if custom.isHittable { break }; app.swipeUp() }
+        custom.tap()
+        // Navigation-link pickers keep the selection list open until Back.
+        if !app.buttons["finishEditing"].exists { app.navigationBars.buttons.firstMatch.tap() }
+        XCTAssertTrue(picker.label.contains("自定义文字"))
         let field = app.textFields["customText"]
         for _ in 0..<5 { if field.isHittable { break }; app.swipeUp() }
         XCTAssertTrue(field.isHittable); field.tap()
