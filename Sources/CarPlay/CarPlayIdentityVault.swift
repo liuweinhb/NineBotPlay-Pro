@@ -7,6 +7,13 @@ enum CarPlayIdentityVault {
     private static let service = "local.nineride.carplay.mfi"
     private static let account = "accessory-identity"
     private static let filenames = Set(["certificate.p7b", "leaf.cer", "private.x963"])
+    private static var bundledDirectory: URL {
+        Bundle.main.bundleURL.appendingPathComponent("AccessoryIdentity", isDirectory: true)
+    }
+
+    static var hasBundledIdentity: Bool {
+        FileManager.default.fileExists(atPath: bundledDirectory.path)
+    }
     private static var query: [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
@@ -14,9 +21,22 @@ enum CarPlayIdentityVault {
     static func importFiles(_ urls: [URL]) throws {
         let names = urls.map { $0.lastPathComponent.lowercased() }
         guard urls.count == filenames.count, Set(names) == filenames else { throw VaultError.files }
+        let values = try readFiles(Array(zip(names, urls)))
+        _ = try identity(values)
+        let payload = try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
+        let attributes: [CFString: Any] = [kSecValueData: payload, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if updated == errSecItemNotFound {
+            let status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
+            guard status == errSecSuccess else { throw VaultError.keychain(status) }
+        } else if updated != errSecSuccess {
+            throw VaultError.keychain(updated)
+        }
+    }
+
+    private static func readFiles(_ files: [(String, URL)]) throws -> [String: Data] {
         var values: [String: Data] = [:]
-        defer { values.removeAll() }
-        for (name, url) in zip(names, urls) {
+        for (name, url) in files {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -30,19 +50,14 @@ enum CarPlayIdentityVault {
             }
             values[name] = data
         }
-        _ = try identity(values)
-        let payload = try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0)
-        let attributes: [CFString: Any] = [kSecValueData: payload, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if updated == errSecItemNotFound {
-            let status = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
-            guard status == errSecSuccess else { throw VaultError.keychain(status) }
-        } else if updated != errSecSuccess {
-            throw VaultError.keychain(updated)
-        }
+        return values
     }
 
     static func load() throws -> AccessoryIdentity {
+        if hasBundledIdentity {
+            let urls = filenames.map { ($0, bundledDirectory.appendingPathComponent($0)) }
+            return try identity(readFiles(urls))
+        }
         var lookup = query
         lookup[kSecReturnData] = true
         lookup[kSecMatchLimit] = kSecMatchLimitOne

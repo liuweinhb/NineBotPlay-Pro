@@ -168,7 +168,7 @@ struct HomeView: View {
                     }
                     Text("定位无效的路段不会估算里程。开启锁屏骑行后可在后台继续累计。").font(.caption).foregroundStyle(.secondary)
                 }.padding(18).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 22))
-                Text("独立开发 · 实验版 0.5.0").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("独立开发 · 实验版 0.5.1").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }.padding(20)
         }
         .background(Color(red: 0.035, green: 0.045, blue: 0.065))

@@ -58,11 +58,16 @@ struct CarPlayCastView: View {
             }.disabled(session.isLocalCarPlayRunning)
 
             Section("配件认证") {
-                Button(hasIdentity ? "更换认证文件" : "导入认证文件", systemImage: "lock.shield") { importing = true }
-                    .accessibilityIdentifier("importCarPlayIdentity")
-                Text(importStatus).font(.footnote).foregroundStyle(.secondary)
-                if hasIdentity {
-                    Button("移除认证文件", role: .destructive) { confirmRemoval = true }
+                if CarPlayIdentityVault.hasBundledIdentity {
+                    Label(importStatus, systemImage: hasIdentity ? "checkmark.shield" : "exclamationmark.shield")
+                        .font(.subheadline)
+                } else {
+                    Button(hasIdentity ? "更换认证文件" : "导入认证文件", systemImage: "lock.shield") { importing = true }
+                        .accessibilityIdentifier("importCarPlayIdentity")
+                    Text(importStatus).font(.footnote).foregroundStyle(.secondary)
+                    if hasIdentity {
+                        Button("移除认证文件", role: .destructive) { confirmRemoval = true }
+                    }
                 }
             }.disabled(session.isLocalCarPlayRunning)
 
@@ -123,7 +128,9 @@ struct CarPlayCastView: View {
         do {
             _ = try CarPlayIdentityVault.load()
             hasIdentity = true
-            importStatus = "已校验证书与私钥，保存在本机钥匙串"
+            importStatus = CarPlayIdentityVault.hasBundledIdentity
+                ? "已内置配件认证，可直接使用"
+                : "已校验证书与私钥，保存在本机钥匙串"
         } catch let error as CarPlayIdentityVault.VaultError {
             hasIdentity = false
             importStatus = error.localizedDescription

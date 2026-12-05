@@ -11,3 +11,8 @@ vendor/
 *.xcresult/
 
 build-simulator/
+
+AccessoryIdentity/
+private.x963
+certificate.p7b
+leaf.cer
