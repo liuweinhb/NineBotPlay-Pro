@@ -377,7 +377,7 @@ struct DialEditor: View {
                 }
                 Section("主显示内容") {
                     Picker("主内容", selection: Binding(get: { settings.configuration.primary }, set: { settings.setPrimary($0) })) {
-                        ForEach(DialField.allCases) { field in Text(field.title + (field.usesVehicleData ? " · 电池" : "")).tag(field) }
+                        ForEach(DialField.allCases) { field in Text(field.menuLabel).tag(field) }
                     }.pickerStyle(.navigationLink).accessibilityIdentifier("primaryPicker")
                     Text(settings.configuration.primary.source).font(.caption).foregroundStyle(.secondary)
                 }
@@ -395,7 +395,7 @@ struct DialEditor: View {
                     if settings.configuration.secondary.isEmpty { Text("仅显示主内容").foregroundStyle(.secondary) }
                     Menu {
                         ForEach(DialField.allCases.filter { $0 != settings.configuration.primary && !settings.configuration.secondary.contains($0) }) { field in
-                            Button(field.title + (field.usesVehicleData ? " · 车辆" : "")) { settings.toggle(field) }
+                            Button(field.menuLabel) { settings.toggle(field) }
                         }
                     } label: { Label("添加副信息", systemImage: "plus.circle") }
                         .disabled(settings.configuration.secondary.count >= 3).accessibilityIdentifier("addField")

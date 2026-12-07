@@ -50,7 +50,18 @@ enum DialField: String, Codable, CaseIterable, Identifiable {
         default: return ""
     } }
     var usesVehicleData: Bool {
-        [.vehicleBattery, .voltage, .power, .batteryCurrent, .batteryTemperature, .cellDelta].contains(self)
+        switch self {
+        case .vehicleBattery, .voltage, .power, .batteryCurrent, .batteryTemperature, .cellDelta: return true
+        default: return false
+        }
+    }
+    var menuLabel: String {
+        let base = title
+        if self == .batteryCurrent || self == .batteryTemperature || self == .cellDelta {
+            return base + " · 电池"
+        }
+        if usesVehicleData { return base + " · 车辆" }
+        return base
     }
     var source: String {
         if self == .batteryCurrent || self == .batteryTemperature || self == .cellDelta {
