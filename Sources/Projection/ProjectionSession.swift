@@ -19,6 +19,9 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
     @Published private(set) var targetFPS = 10
     @Published private(set) var outgoingFPS = 0.0
     let connection = NinebotVehicleConnection()
+    /// Independent BLE battery channel. Kept separate from the vehicle NUS link so
+    /// a compatible BMS or Xiaoha battery can be monitored without vehicle pairing.
+    let battery = BatteryCenter()
     @Published var source: ProjectionSource = .dashboard {
         didSet {
             guard oldValue != source else { return }
@@ -417,6 +420,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         live.vehicleBattery = connection.dashboardValue(.charge, now: now).map(Int.init)
         live.vehicleVoltage = connection.dashboardValue(.voltage, now: now)
         live.motorPower = connection.dashboardValue(.motorPower, now: now).map(Int.init)
+        battery.apply(to: &live)
         let fields = [configuration.primary] + configuration.secondary
         let metadata = [configuration.theme.rawValue, configuration.accent.rawValue, String(configuration.showLabels),
                         configuration.customText, String(reservedTop)]
@@ -446,6 +450,7 @@ enum ProjectionSource: String, CaseIterable, Identifiable {
         pendingHeartbeats = []; packetizer = SmallScreenPacketizer()
         lastReply = .distantPast; lastHeartbeat = .distantPast
         isRunning = true; status = "正在连接车辆"
+        battery.connectIfConfiguredForStream()
         connection.onVideoFeedback = { [weak self] data in self?.receive(data) }
         connection.startProjection()
         timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in

@@ -41,9 +41,9 @@
 		<true/>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>用于扫描九号车辆、由车主确认配对并向小屏仪表发送画面。</string>
+	<string>用于扫描九号车辆、由车主确认配对并向小屏仪表发送画面；同时用于独立读取兼容蓝牙 BMS 与小哈锂电广播的电量数据。</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>用于与九号车辆连接。</string>
+	<string>用于与九号车辆连接，并连接你选择的蓝牙电池/BMS 模块。</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIApplicationSceneManifest</key>

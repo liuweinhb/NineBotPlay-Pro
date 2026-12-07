@@ -10,6 +10,15 @@ struct ConnectionView: View {
     var body: some View {
         List {
             projectionControls
+            Section("电池来源") {
+                NavigationLink {
+                    BatterySettingsView(battery: session.battery)
+                } label: {
+                    Label(session.battery.summary, systemImage: "battery.100.bolt")
+                }
+                Text("独立蓝牙 BMS / 小哈锂电与车辆蓝牙并行，不占用投屏链路。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Section {
                 Label(connection.status, systemImage: "antenna.radiowaves.left.and.right")
                 if connection.readyForButtonPress { Text("现在短按车辆 P 键").font(.title3.bold()).foregroundStyle(.mint) }

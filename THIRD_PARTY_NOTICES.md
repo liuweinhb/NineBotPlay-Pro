@@ -14,3 +14,13 @@ attributions are included in Licenses/CarWithin-THIRD_PARTY_NOTICES.txt.
 BigInt sources are included under the MIT license in Licenses/BigInt-LICENSE.md.
 Accessory credentials are user-supplied. The source and CI artifacts ship
 without accessory credentials.
+
+The independent BLE BMS/metering module stack in Sources/Battery/BMS is adapted
+from zyfzsi/NinebotDash (GPL-3.0-only, with Section 7 additional terms in its
+NOTICE). It provides read-only drivers for JK / JBD / ANT / Daly / TianPower /
+YYBMS / Lanbao / LuXing boards and the Xiaoha BLE advertisement parser. Original
+copyright headers are retained in every copied file. Source:
+https://github.com/zyfzsi/NinebotDash
+
+The BMS CoreBluetooth bridge, BatteryCenter and BatterySettingsView are new work
+added for this integration and are distributed under AGPL-3.0-only.

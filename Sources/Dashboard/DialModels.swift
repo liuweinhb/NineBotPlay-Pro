@@ -31,22 +31,32 @@ enum DialAccent: String, Codable, CaseIterable, Identifiable {
     } }
 }
 enum DialField: String, Codable, CaseIterable, Identifiable {
-    case speed, clock, trip, duration, heading, altitude, phoneBattery, vehicleBattery, voltage, power, custom
+    case speed, clock, trip, duration, heading, altitude, phoneBattery, vehicleBattery, voltage, power,
+         batteryCurrent, batteryTemperature, cellDelta, custom
     var id: String { rawValue }
     var title: String { switch self {
         case .speed: return "GPS 速度"; case .clock: return "时间"; case .trip: return "本次里程"
         case .duration: return "骑行时长"; case .heading: return "行进方向"; case .altitude: return "GPS 海拔"
         case .phoneBattery: return "手机电量"; case .vehicleBattery: return "车辆电量"
-        case .voltage: return "车辆电压"; case .power: return "电机功率"; case .custom: return "自定义文字"
+        case .voltage: return "电池电压"; case .power: return "电机功率"
+        case .batteryCurrent: return "电池电流"; case .batteryTemperature: return "电池温度"
+        case .cellDelta: return "单体压差"; case .custom: return "自定义文字"
     } }
     var unit: String { switch self {
         case .speed: return "km/h"; case .trip: return "km"; case .duration: return "时:分"
         case .heading: return "°"; case .altitude: return "m"; case .phoneBattery, .vehicleBattery: return "%"
-        case .voltage: return "V"; case .power: return "W"; default: return ""
+        case .voltage: return "V"; case .power: return "W"
+        case .batteryCurrent: return "A"; case .batteryTemperature: return "°C"; case .cellDelta: return "mV"
+        default: return ""
     } }
-    var usesVehicleData: Bool { [.vehicleBattery, .voltage, .power].contains(self) }
+    var usesVehicleData: Bool {
+        [.vehicleBattery, .voltage, .power, .batteryCurrent, .batteryTemperature, .cellDelta].contains(self)
+    }
     var source: String {
-        if usesVehicleData { return "车辆蓝牙只读 · 无有效回复时显示 —" }
+        if self == .batteryCurrent || self == .batteryTemperature || self == .cellDelta {
+            return "独立蓝牙 BMS / 计量模块 · 无数据时显示 —"
+        }
+        if usesVehicleData { return "车辆蓝牙只读；可在设置中接入独立 BMS 或小哈锂电" }
         switch self {
         case .speed, .heading, .altitude: return "手机 GPS · 需定位权限"
         case .trip, .duration: return "点击开始记录后累计 · 仅前台"
@@ -59,6 +69,7 @@ enum DialField: String, Codable, CaseIterable, Identifiable {
     var gaugeMaximum: Double? { switch self {
         case .speed: return 80; case .phoneBattery, .vehicleBattery: return 100
         case .voltage: return 100; case .power: return 3000; case .heading: return 360
+        case .batteryCurrent: return 150; case .batteryTemperature: return 80; case .cellDelta: return 100
         case .trip: return 100; case .altitude: return 3000; default: return nil
     } }
 }
@@ -134,6 +145,10 @@ struct DialSnapshot {
     var vehicleBattery: Int?
     var vehicleVoltage: Double?
     var motorPower: Int?
+    var batteryCurrent: Double?
+    var batteryTemperature: Double?
+    var cellDelta: Int?
+    var batterySource: String?
     var date = Date()
     var demo = false
     static var sample: Self {
@@ -153,6 +168,9 @@ struct DialSnapshot {
         case .vehicleBattery: return demo ? "86" : vehicleBattery.map(String.init) ?? "—"
         case .voltage: return demo ? "72.6" : vehicleVoltage.map { String(format: "%.1f", $0) } ?? "—"
         case .power: return demo ? "860" : motorPower.map(String.init) ?? "—"
+        case .batteryCurrent: return batteryCurrent.map { String(format: "%.1f", $0) } ?? "—"
+        case .batteryTemperature: return batteryTemperature.map { String(format: "%.0f", $0) } ?? "—"
+        case .cellDelta: return cellDelta.map(String.init) ?? "—"
         case .custom: return custom.isEmpty ? "自由骑行" : String(custom.prefix(12))
         }
     }

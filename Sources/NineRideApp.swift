@@ -367,7 +367,7 @@ struct DialEditor: View {
                 }
                 Section("主显示内容") {
                     Picker("主内容", selection: Binding(get: { settings.configuration.primary }, set: { settings.setPrimary($0) })) {
-                        ForEach(DialField.allCases) { field in Text(field.title + (field.usesVehicleData ? " · 车辆" : "")).tag(field) }
+                        ForEach(DialField.allCases) { field in Text(field.title + (field.usesVehicleData ? " · 电池" : "")).tag(field) }
                     }.pickerStyle(.navigationLink).accessibilityIdentifier("primaryPicker")
                     Text(settings.configuration.primary.source).font(.caption).foregroundStyle(.secondary)
                 }
