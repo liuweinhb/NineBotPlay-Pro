@@ -48,7 +48,11 @@ struct HomeView: View {
             session.musicTheme = music.theme
             session.musicSnapshot = currentMusic
             phoneMusic.observeWhileSelected(session.source == .music)
-            if session.photoFrame == nil, let image = UIImage(contentsOfFile: photoURL.path) { session.photoFrame = image }
+            if session.photoFrame == nil {
+                if let image = UIImage(contentsOfFile: photoURL.path) {
+                    session.photoFrame = image
+                }
+            }
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
             if ProcessInfo.processInfo.arguments.contains("--verify-white-controls") { settings.configuration.accent = .white }

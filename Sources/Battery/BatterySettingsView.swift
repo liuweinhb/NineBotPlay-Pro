@@ -90,7 +90,7 @@ struct BatterySettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func binding<K>(_ keyPath: ReferenceWritableKeyPath<BMSConfig, K>) -> Binding<K> {
+    private func binding<K>(_ keyPath: WritableKeyPath<BMSConfig, K>) -> Binding<K> {
         Binding(
             get: { battery.config[keyPath: keyPath] },
             set: { battery.config[keyPath: keyPath] = $0 }
