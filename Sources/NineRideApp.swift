@@ -40,24 +40,7 @@ struct HomeView: View {
     var body: some View {
         navigationTabs
         .tint(interfaceTint)
-        .onAppear {
-            session.configuration = settings.configuration
-            session.reservedTop = reservedTop
-            session.outputQuality = projectionQuality
-            session.frameRate = projectionFrameRate
-            session.musicTheme = music.theme
-            session.musicSnapshot = currentMusic
-            phoneMusic.observeWhileSelected(session.source == .music)
-            if session.photoFrame == nil {
-                if let image = UIImage(contentsOfFile: photoURL.path) {
-                    session.photoFrame = image
-                }
-            }
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
-            if ProcessInfo.processInfo.arguments.contains("--verify-white-controls") { settings.configuration.accent = .white }
-            #endif
-        }
+        .onAppear { applyInitialSessionState() }
         .onChange(of: settings.configuration) { _, config in
             session.configuration = config
             updateLocation()
@@ -227,6 +210,29 @@ struct HomeView: View {
 
     private var photoURL: URL {
         URL.documentsDirectory.appending(path: "NineRideCastPhoto.jpg")
+    }
+
+    @MainActor private func applyInitialSessionState() {
+        session.configuration = settings.configuration
+        session.reservedTop = reservedTop
+        session.outputQuality = projectionQuality
+        session.frameRate = projectionFrameRate
+        session.musicTheme = music.theme
+        let musicValue = currentMusic
+        session.musicSnapshot = musicValue
+        let musicSelected = session.source == .music
+        phoneMusic.observeWhileSelected(musicSelected)
+        loadPhotoFrameIfNeeded()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--export-themes") { exportThemes() }
+        if ProcessInfo.processInfo.arguments.contains("--verify-white-controls") { settings.configuration.accent = .white }
+        #endif
+    }
+
+    private func loadPhotoFrameIfNeeded() {
+        guard session.photoFrame == nil else { return }
+        guard let image = UIImage(contentsOfFile: photoURL.path) else { return }
+        session.photoFrame = image
     }
 
     private func updateLocation() {
