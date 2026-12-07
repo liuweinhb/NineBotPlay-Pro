@@ -38,8 +38,15 @@ struct HomeView: View {
         var sample = DialSnapshot.sample; sample.speed = Int(demoSpeed); return sample
     }
     var body: some View {
-        navigationTabs
-        .tint(interfaceTint)
+        withSheetsAndAlerts(withStateObservers(withLifecycleObservers(baseRoot)))
+    }
+
+    private var baseRoot: some View {
+        navigationTabs.tint(interfaceTint)
+    }
+
+    private func withLifecycleObservers<C: View>(_ base: C) -> some View {
+        base
         .onAppear { applyInitialSessionState() }
         .onChange(of: settings.configuration) { _, config in
             session.configuration = config
@@ -60,6 +67,10 @@ struct HomeView: View {
         .onChange(of: systemAudio.active) { _, _ in
             if phoneMusic.source == .systemAudio { session.musicSnapshot = systemAudio.snapshot }
         }
+    }
+
+    private func withStateObservers<C: View>(_ base: C) -> some View {
+        base
         .onChange(of: music.theme) { _, value in session.musicTheme = value }
         .onChange(of: projectionQuality) { _, value in session.outputQuality = value }
         .onChange(of: projectionFrameRate) { _, value in session.frameRate = value }
@@ -84,17 +95,12 @@ struct HomeView: View {
                 updateLocation()
             }
         }
+    }
+
+    private func withSheetsAndAlerts<C: View>(_ base: C) -> some View {
+        base
         .sheet(isPresented: $showEditor) { DialEditor(settings: settings, snapshot: preview, reservedTop: reservedTop) }
-        .sheet(isPresented: $showPhotoEditor) {
-            PhotoCastView(reservedTop: reservedTop) { image in
-                let area = CGRect(x: 0, y: reservedTop, width: 240, height: 320 - reservedTop)
-                guard let crop = image.cgImage?.cropping(to: area) else { return }
-                let cropped = UIImage(cgImage: crop)
-                session.photoFrame = cropped
-                if let data = cropped.jpegData(compressionQuality: 0.92) { try? data.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
-                session.source = .photo
-            }
-        }
+        .sheet(isPresented: $showPhotoEditor) { photoCastSheet }
         .sheet(isPresented: $showMusic) {
             MusicSettingsView(music: music, phone: phoneMusic, systemAudio: systemAudio,
                               carPlayMusicEnabled: session.carPlayMusicEnabled)
@@ -104,6 +110,23 @@ struct HomeView: View {
             Button("取消", role: .cancel) {}
             Button("清零", role: .destructive) { telemetry.resetRide() }
         } message: { Text("将清除本次里程和累计时长，主题配置保留。") }
+    }
+
+    private var photoCastSheet: some View {
+        PhotoCastView(reservedTop: reservedTop) { image in
+            cropAndStorePhoto(image)
+        }
+    }
+
+    private func cropAndStorePhoto(_ image: UIImage) {
+        let area = CGRect(x: 0, y: reservedTop, width: 240, height: 320 - reservedTop)
+        guard let crop = image.cgImage?.cropping(to: area) else { return }
+        let cropped = UIImage(cgImage: crop)
+        session.photoFrame = cropped
+        if let data = cropped.jpegData(compressionQuality: 0.92) {
+            try? data.write(to: photoURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        session.source = .photo
     }
 
     @ViewBuilder private var navigationTabs: some View {
